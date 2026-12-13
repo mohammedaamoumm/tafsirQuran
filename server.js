@@ -3,12 +3,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { initializeDatabase, pool } = require("./database");
+const { initializeDatabase, isDatabaseConfigured, pool } = require("./database");
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 const publicDir = path.join(__dirname, "public");
-let quran = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "quran.json"), "utf8"));
+const localQuran = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "quran.json"), "utf8"));
+let quran = localQuran;
 let ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
 let databaseReady = false;
 
@@ -48,26 +49,33 @@ app.use("/pages", express.static(path.join(publicDir, "pages"), {
   immutable: true,
 }));
 app.get("/data/quran.json", (_request, response) => {
-  if (!databaseReady) {
-    response.status(503).json({ error: "بيانات المصحف في قاعدة البيانات غير جاهزة." });
-    return;
-  }
+  response.set("X-Quran-Storage", databaseReady ? "postgresql" : "local");
   response.json(quran);
 });
 
 app.get("/api/health", async (_request, response) => {
   if (!databaseReady) {
-    response.status(503).json({ status: "unavailable", error: "قاعدة البيانات غير جاهزة." });
+    response.json({ status: "degraded", storage: "local" });
     return;
   }
   try {
     await pool.query("SELECT 1");
-    response.json({ status: "ok" });
+    response.json({ status: "ok", storage: "postgresql" });
   } catch (error) {
     console.error("Application health check failed:", error.message);
-    response.status(503).json({ status: "unavailable", error: "تعذر الاتصال بقاعدة البيانات." });
+    useLocalCatalog(error);
+    response.json({ status: "degraded", storage: "local" });
   }
 });
+
+function useLocalCatalog(error) {
+  if (error) {
+    console.error("PostgreSQL unavailable; switching to the local Quran catalog:", error.message);
+  }
+  databaseReady = false;
+  quran = localQuran;
+  ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
+}
 
 const readerStateKeys = new Set([
   "tafsir-quran:last-page",
@@ -164,21 +172,25 @@ function validateReaderStateUpdates(updates) {
 
 app.get("/api/reader-state", async (_request, response) => {
   if (!databaseReady) {
-    response.status(503).json({ error: "قاعدة البيانات غير جاهزة." });
+    response.json({ state: {}, storage: "browser" });
     return;
   }
   try {
     const result = await pool.query("SELECT state FROM shared_reader_state WHERE id = 1");
-    response.json({ state: result.rows[0]?.state || {} });
+    response.json({ state: result.rows[0]?.state || {}, storage: "postgresql" });
   } catch (error) {
     console.error("Shared reader state query failed:", error.message);
-    response.status(500).json({ error: "تعذرت قراءة موضع القراءة المشترك." });
+    useLocalCatalog(error);
+    response.json({ state: {}, storage: "browser" });
   }
 });
 
 app.post("/api/reader-state", express.json({ limit: "2mb" }), async (request, response) => {
   if (!databaseReady) {
-    response.status(503).json({ error: "قاعدة البيانات غير جاهزة." });
+    response.status(503).json({
+      storage: "browser",
+      error: "PostgreSQL غير متاح؛ استخدم التخزين المحلي في المتصفح.",
+    });
     return;
   }
   const updates = request.body?.updates;
@@ -199,28 +211,43 @@ app.post("/api/reader-state", express.json({ limit: "2mb" }), async (request, re
     response.json({ state: result.rows[0].state });
   } catch (error) {
     console.error("Shared reader state update failed:", error.message);
-    response.status(500).json({ error: "تعذر حفظ موضع القراءة المشترك." });
+    useLocalCatalog(error);
+    response.status(503).json({
+      storage: "browser",
+      error: "PostgreSQL غير متاح؛ استخدم التخزين المحلي في المتصفح.",
+    });
   }
 });
 
 async function getPersistentCache(cacheKey, maxAgeMs) {
-  const result = await pool.query(
-    `SELECT payload FROM external_catalog_cache
-     WHERE cache_key = $1
-       AND fetched_at > now() - ($2::double precision * interval '1 millisecond')`,
-    [cacheKey, maxAgeMs]
-  );
-  return result.rows[0]?.payload || null;
+  if (!databaseReady) return null;
+  try {
+    const result = await pool.query(
+      `SELECT payload FROM external_catalog_cache
+       WHERE cache_key = $1
+         AND fetched_at > now() - ($2::double precision * interval '1 millisecond')`,
+      [cacheKey, maxAgeMs]
+    );
+    return result.rows[0]?.payload || null;
+  } catch (error) {
+    useLocalCatalog(error);
+    return null;
+  }
 }
 
 async function savePersistentCache(cacheKey, payload) {
-  await pool.query(
-    `INSERT INTO external_catalog_cache (cache_key, payload, fetched_at)
-     VALUES ($1, $2::jsonb, now())
-     ON CONFLICT (cache_key) DO UPDATE
-     SET payload = EXCLUDED.payload, fetched_at = EXCLUDED.fetched_at`,
-    [cacheKey, JSON.stringify(payload)]
-  );
+  if (!databaseReady) return;
+  try {
+    await pool.query(
+      `INSERT INTO external_catalog_cache (cache_key, payload, fetched_at)
+       VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (cache_key) DO UPDATE
+       SET payload = EXCLUDED.payload, fetched_at = EXCLUDED.fetched_at`,
+      [cacheKey, JSON.stringify(payload)]
+    );
+  } catch (error) {
+    useLocalCatalog(error);
+  }
 }
 
 function normalizeArabic(value) {
@@ -702,26 +729,38 @@ app.get("/api/tafsir", async (request, response) => {
   }
 
   try {
-    const cached = await pool.query(
-      `SELECT result FROM tafsir_cache
-       WHERE source_key = $1 AND surah = $2 AND ayah = $3
-         AND cached_at > now() - interval '24 hours'`,
-      [requestedBook, surah, ayahNumber]
-    );
-    if (cached.rows[0]?.result) {
-      response.json(cached.rows[0].result);
-      return;
+    if (databaseReady) {
+      try {
+        const cached = await pool.query(
+          `SELECT result FROM tafsir_cache
+           WHERE source_key = $1 AND surah = $2 AND ayah = $3
+             AND cached_at > now() - interval '24 hours'`,
+          [requestedBook, surah, ayahNumber]
+        );
+        if (cached.rows[0]?.result) {
+          response.json(cached.rows[0].result);
+          return;
+        }
+      } catch (error) {
+        useLocalCatalog(error);
+      }
     }
 
     const result = await findTafsir(ayah, requestedBook);
     if (result.found) {
-      await pool.query(
-        `INSERT INTO tafsir_cache (source_key, surah, ayah, result, cached_at)
-         VALUES ($1, $2, $3, $4::jsonb, now())
-         ON CONFLICT (source_key, surah, ayah) DO UPDATE
-         SET result = EXCLUDED.result, cached_at = EXCLUDED.cached_at`,
-        [requestedBook, surah, ayahNumber, JSON.stringify(result)]
-      );
+      if (databaseReady) {
+        try {
+          await pool.query(
+            `INSERT INTO tafsir_cache (source_key, surah, ayah, result, cached_at)
+             VALUES ($1, $2, $3, $4::jsonb, now())
+             ON CONFLICT (source_key, surah, ayah) DO UPDATE
+             SET result = EXCLUDED.result, cached_at = EXCLUDED.cached_at`,
+            [requestedBook, surah, ayahNumber, JSON.stringify(result)]
+          );
+        } catch (error) {
+          useLocalCatalog(error);
+        }
+      }
     }
     response.json(result);
   } catch (error) {
@@ -862,9 +901,18 @@ app.get("/api/alkouchi-audio", async (request, response) => {
 });
 
 async function startServer() {
-  quran = await initializeDatabase();
-  ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
-  databaseReady = true;
+  if (isDatabaseConfigured()) {
+    try {
+      quran = await initializeDatabase();
+      ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
+      databaseReady = true;
+      console.log("تم تحميل بيانات المصحف من PostgreSQL.");
+    } catch (error) {
+      useLocalCatalog(error);
+    }
+  } else {
+    console.warn("PostgreSQL غير مهيأ؛ سيُستخدم ملف المصحف المحلي وتخزين المتصفح.");
+  }
   return new Promise((resolve, reject) => {
     const server = app.listen(port, () => {
       console.log(`تفسير القرآن يعمل على http://localhost:${port}`);

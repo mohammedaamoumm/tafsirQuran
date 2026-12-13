@@ -249,9 +249,9 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
   const timingResponse = await fetch(`${baseUrl}/api/alkouchi-timings?s=115`);
   const invalidTafsirAudioResponse = await fetch(`${baseUrl}/api/tafsir-audio?s=1&a=8`);
   const invalidSurahAudioResponse = await fetch(`${baseUrl}/api/alkouchi-audio?s=0`);
-  const unavailableHealthResponse = await fetch(`${baseUrl}/api/health`);
-  const unavailableReaderStateResponse = await fetch(`${baseUrl}/api/reader-state`);
-  const unavailableQuranCatalogResponse = await fetch(`${baseUrl}/data/quran.json`);
+  const localHealthResponse = await fetch(`${baseUrl}/api/health`);
+  const localReaderStateResponse = await fetch(`${baseUrl}/api/reader-state`);
+  const localQuranCatalogResponse = await fetch(`${baseUrl}/data/quran.json`);
   const invalidRangeAudioResponse = await fetch(`${baseUrl}/api/alkouchi-audio?s=1`, {
     headers: { range: "bytes=0-1,2-3" },
   });
@@ -260,9 +260,14 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
   assert.equal(timingResponse.status, 400);
   assert.equal(invalidTafsirAudioResponse.status, 400);
   assert.equal(invalidSurahAudioResponse.status, 400);
-  assert.equal(unavailableHealthResponse.status, 503);
-  assert.equal(unavailableReaderStateResponse.status, 503);
-  assert.equal(unavailableQuranCatalogResponse.status, 503);
+  assert.equal(localHealthResponse.status, 200);
+  assert.equal(localReaderStateResponse.status, 200);
+  assert.equal(localQuranCatalogResponse.status, 200);
+  assert.deepEqual(await localHealthResponse.json(), { status: "degraded", storage: "local" });
+  assert.deepEqual(await localReaderStateResponse.json(), { state: {}, storage: "browser" });
+  const localCatalog = await localQuranCatalogResponse.json();
+  assert.equal(localCatalog.meta.totalAyahs, quran.meta.totalAyahs);
+  assert.equal(localQuranCatalogResponse.headers.get("x-quran-storage"), "local");
   assert.equal(invalidRangeAudioResponse.status, 416);
 });
 

@@ -52,6 +52,7 @@
   let stateSaveTimer = null;
   let stateSaveInProgress = false;
   let stateSyncRetries = 0;
+  let readerStorageMode = "postgresql";
   let edition = "maghribi-warsh";
   let page = pageMinimum();
   let selectedAyah = null;
@@ -128,6 +129,18 @@
     if (!sharedStateReady || stateSaveInProgress || !keys.length) return;
     const updates = pendingStateUpdates;
     pendingStateUpdates = Object.create(null);
+    if (readerStorageMode === "browser") {
+      try {
+        persistBrowserState(updates);
+        stateSyncRetries = 0;
+      } catch (error) {
+        pendingStateUpdates = Object.assign(Object.create(null), updates, pendingStateUpdates);
+        console.error("Local reader state save failed:", error);
+        showStatus("تعذر حفظ إعداد القراءة في هذا المتصفح.", true);
+      }
+      return;
+    }
+
     stateSaveInProgress = true;
     try {
       const response = await fetch("/api/reader-state", {
@@ -136,6 +149,15 @@
         body: JSON.stringify({ updates }),
       });
       const result = await response.json();
+      if (!response.ok && result.storage === "browser") {
+        readerStorageMode = "browser";
+        const allPendingUpdates = Object.assign(Object.create(null), updates, pendingStateUpdates);
+        pendingStateUpdates = Object.create(null);
+        persistBrowserState(allPendingUpdates);
+        stateSyncRetries = 0;
+        showStatus("تعذر الاتصال بـPostgreSQL؛ تم التحويل إلى حفظ القراءة في هذا المتصفح.", true);
+        return;
+      }
       if (!response.ok) throw new Error(result.error || "تعذر حفظ بيانات القراءة.");
       stateSyncRetries = 0;
     } catch (error) {
@@ -156,8 +178,21 @@
     const text = String(value);
     sharedState[key] = text;
     if (!sharedStateReady) return;
+    if (readerStorageMode === "browser") {
+      try {
+        localStorage.setItem(key, text);
+      } catch (error) {
+        console.error("Local reader state save failed:", error);
+        showStatus("تعذر حفظ إعداد القراءة في هذا المتصفح.", true);
+      }
+      return;
+    }
     pendingStateUpdates[key] = text;
     scheduleSharedStateSave();
+  }
+
+  function persistBrowserState(updates) {
+    Object.entries(updates).forEach(([key, value]) => localStorage.setItem(key, value));
   }
 
   function readLegacyBrowserState() {
@@ -183,6 +218,14 @@
       throw new Error("استجابة بيانات القراءة المشتركة غير صالحة.");
     }
 
+    if (result.storage === "browser") {
+      return {
+        state: readLegacyBrowserState(),
+        storageMode: "browser",
+        migrationWarning: "قاعدة PostgreSQL غير متاحة؛ يعمل المصحف من بياناته المحلية وتُحفظ التفضيلات في هذا المتصفح.",
+      };
+    }
+
     const legacy = readLegacyBrowserState();
     const missingLegacy = Object.fromEntries(
       Object.entries(legacy).filter(([key]) => !Object.hasOwn(state, key))
@@ -204,7 +247,7 @@
         migrationWarning = "تعذر نقل بعض بيانات المتصفح القديمة إلى قاعدة البيانات.";
       }
     }
-    return { state, migrationWarning };
+    return { state, storageMode: "postgresql", migrationWarning };
   }
 
   function getPageAyahs(pageNumber) {
@@ -1852,6 +1895,7 @@
     try {
       const readerStateResult = await loadSharedReaderState();
       sharedState = readerStateResult.state;
+      readerStorageMode = readerStateResult.storageMode;
       const savedEdition = getStoredItem(STORAGE.edition);
       edition = savedEdition === "madani-hafs" ? savedEdition : "maghribi-warsh";
       const savedPage = Number(getStoredItem(STORAGE.page));
@@ -1890,11 +1934,14 @@
       updateReciterControls();
       navigateTo(targetPage, savedAyah);
       if (readerStateResult.migrationWarning) {
-        showStatus(readerStateResult.migrationWarning, true);
+        showStatus(
+          readerStateResult.migrationWarning,
+          readerStateResult.storageMode !== "browser"
+        );
       }
     } catch (error) {
       console.error("Failed to initialize the Quran reader:", error);
-      elements.pageLoading.textContent = "تعذر تحميل بيانات المصحف من قاعدة البيانات. تحقق من اتصال الموقع وحاول مجددًا.";
+      elements.pageLoading.textContent = "تعذر تحميل بيانات المصحف المحلية أو من قاعدة البيانات. تحقق من اتصال الموقع وحاول مجددًا.";
       showStatus(error.message || "تعذر تحميل بيانات الموقع.", true);
     }
   }

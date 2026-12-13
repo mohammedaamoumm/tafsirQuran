@@ -4,13 +4,14 @@
 
 ## العربية
 
-واجهة ويب عربية لقراءة صفحات المصحف المغربي برواية ورش أو مصحف المدينة برواية حفص، مع تشغيل التلاوة والبحث عن التفسير في المكتبة الشاملة. صُممت الواجهة لعرض صورة الصفحة بدل إعادة كتابة نص الآيات أو توليد تفسير غير موثق. يخزن الموقع فهرس المصحف وحالة القراءة المشتركة في PostgreSQL.
+واجهة ويب عربية لقراءة صفحات المصحف المغربي برواية ورش أو مصحف المدينة برواية حفص، مع تشغيل التلاوة والبحث عن التفسير في المكتبة الشاملة. صُممت الواجهة لعرض صورة الصفحة بدل إعادة كتابة نص الآيات أو توليد تفسير غير موثق. يوجد فهرس المصحف محليًا في `data/quran.json` ويُزامَن إلى PostgreSQL عند توفره.
 
 ## التشغيل
 
-يتطلب Node.js وPostgreSQL. عيّن `DATABASE_URL` لقاعدة بياناتك قبل التشغيل:
+يتطلب Node.js 20 أو أحدث. PostgreSQL اختياري: عند توفره تُخزَّن حالة القراءة المشتركة في قاعدة البيانات؛ وبدونه يعمل القارئ من ملف المصحف المحلي ويحفظ التفضيلات في المتصفح.
 
 ```powershell
+npm ci
 $env:DATABASE_URL = "postgresql://USER:PASSWORD@localhost:5432/tafsirquran"
 npm run db:init
 npm start
@@ -19,6 +20,15 @@ npm start
 ثم افتح [http://localhost:3000](http://localhost:3000).
 
 راجع [POSTGRESQL.md](./POSTGRESQL.md) لشرح الإعداد والجداول والبيانات المخزنة. لا تضع كلمة مرور حقيقية في ملف متعقب بإدارة الإصدارات.
+
+للتشغيل المحلي دون PostgreSQL، يكفي تثبيت الاعتماديات ثم تشغيل الخادم:
+
+```powershell
+npm ci
+npm start
+```
+
+يعرض الخادم رسالة واضحة عند استخدام النسخة المحلية؛ نقطة `/api/health` تُظهر `storage: "local"`.
 
 لتشغيل التطبيق وقاعدة البيانات محليًا عبر Docker Desktop، انسخ `.env.docker.example` إلى `.env.docker`، غيّر كلمة المرور، ثم نفّذ:
 
@@ -44,7 +54,7 @@ npm run test:tafsir:live
 
 - اختيار طبعة ورش المغربية (الصفحات ٣–٦٤٠) أو طبعة المدينة 1441هـ برواية حفص (الصفحات ١–٦٠٤)، مع صور الصفحات وطيّ ورقة ثلاثي الأبعاد باتجاه مختلف عند الانتقال صفحةً للأمام أو للخلف.
 - التنقل برقم الصفحة أو السورة أو الجزء أو الحزب، والبحث بصيغة `2:255` للوصول إلى آية. زرا السابق والتالي بارزان وسهلَا اللمس، ويشغّلان طيّ الصفحة؛ يتغير ترتيب الفهرس والقارئ ليتناسب مع الشاشات الصغيرة.
-- علامات مرجعية وحفظ آخر موضع ووضع ليلي وتفضيل حجم النص، محفوظة في حالة مشتركة على PostgreSQL لجميع زوار الخادم.
+- علامات مرجعية وحفظ آخر موضع ووضع ليلي وتفضيل حجم النص، مشتركة بين الزوار عند استخدام PostgreSQL، ومحفوظة في المتصفح عند التشغيل المحلي الاحتياطي.
 - اختيار طريقة عرض الأرقام الغربية أو العربية الشرقية، مع حفظ الاختيار وتطبيقه على التصفح والفهارس.
 - نقاط تفاعلية لآيات طبعة ورش وفق الإحداثيات المتوفرة؛ اضغط دائرة رقم الآية على الصفحة لتحديدها مباشرة للتلاوة أو التفسير. تُحافظ الواجهة على أبعاد صور الصفحات المختلفة ومحاذاة النقاط للصورة المعروضة، وتناسب الهاتف أو الحاسوب من دون تمديد الرسم. في طبعة المدينة، تُختار الآية من قائمة الصفحة أو البحث؛ لا تستخدم إحداثيات ورش فوق صورة حفص.
 - اختيار آية من الصورة أو القائمة يحدّث الآية المستهدفة للتلاوة والتفسير معًا؛ زر التلاوة يستخدم القارئ المختار، وزر التفسير يستخدم الكتاب المحدد. تغيير الآية أو مصدر التفسير يمحو النتيجة السابقة ويلغي الطلب الجاري حتى لا يُعرض تفسير لآية أخرى.
@@ -104,7 +114,7 @@ py scripts\render-madani-pages.py .\_downloads\1441-AI-hafs-official-archive.zip
 
 ### Overview
 
-An Arabic, responsive Quran reader for the Maghribi Warsh edition and the Madani Hafs edition. It displays scanned mushaf pages instead of reconstructing page calligraphy from text. The application uses PostgreSQL for the structured Quran catalog, shared reader state, and validated source-cache data.
+An Arabic, responsive Quran reader for the Maghribi Warsh edition and the Madani Hafs edition. It displays scanned mushaf pages instead of reconstructing page calligraphy from text. `data/quran.json` provides a complete local catalog. When PostgreSQL is available, the server seeds and loads the database copy and stores shared reader state and validated source-cache data; otherwise it serves the local catalog and uses browser storage for preferences.
 
 This is a research and development project, not a scholarly certification of Quran editions, recitations, or tafsir references. Tafsir results are shown only with a source-page citation and link; the app does not generate substitute explanations when a source result is unavailable.
 
@@ -116,18 +126,18 @@ This is a research and development project, not a scholarly certification of Qur
 - Search Shamela for tafsir from Ibn Kathir, Al-Tabari, or Al-Saadi, show source citations, and open the result in a dialog. Missing results are reported as unavailable rather than replaced with invented content.
 - Play selected real Ibn Kathir commentary recordings when IslamHouse metadata explicitly matches the requested verse range. Coverage is partial, and those clips are not synchronized word-by-word.
 - Read tafsir aloud with an Arabic synthetic voice. Quran quotations are played using the selected reciter's recording, not synthesized as speech.
-- Share bookmarks, last reading location, edition, reciter, theme, number style, and reading-size preference across all visitors to the server. There are no user accounts, so this is not private per-user storage.
+- Share bookmarks, last reading location, edition, reciter, theme, number style, and reading-size preference across all visitors when PostgreSQL is available. Without it, Quran browsing still works from the local catalog and preferences are browser-local. There are no user accounts.
 - Use the responsive interface on mobile and desktop, with dark mode and adjustable reading size.
 
 ### Requirements
 
 - Node.js 20 or later.
-- PostgreSQL 15 or later, or Docker Desktop with Docker Compose.
+- Optional: PostgreSQL 15 or later, or Docker Desktop with Docker Compose, for server-shared reader state.
 - Network access for external Quran audio, Shamela tafsir, IslamHouse audio metadata, Golden Quran timings, and optional speech generation.
 
 ### Run with an existing PostgreSQL server
 
-Install dependencies, set `DATABASE_URL`, initialize the schema/catalog, and start the app:
+Install dependencies, set `DATABASE_URL`, initialize the schema/catalog, and start the app to enable shared PostgreSQL storage:
 
 ```powershell
 npm ci
@@ -136,7 +146,7 @@ npm run db:init
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The server creates the PostgreSQL tables and seeds `data/quran.json` on startup. See [POSTGRESQL.md](./POSTGRESQL.md) for schema details and configuration.
+Open [http://localhost:3000](http://localhost:3000). The server creates the PostgreSQL tables and seeds `data/quran.json` on startup. If PostgreSQL is unavailable, the server explicitly falls back to the local JSON catalog and browser-local preferences. See [POSTGRESQL.md](./POSTGRESQL.md) for schema details and configuration.
 
 ### Run with Docker Compose
 
@@ -163,13 +173,14 @@ npm run test:tafsir:live
 
 ### Data, sources, and limitations
 
-- `data/quran.json` is the seed catalog for surah/ayah metadata and Warsh/Hafs page mappings. PostgreSQL is the runtime source of truth for this structured catalog.
+- `data/quran.json` is the local catalog and PostgreSQL seed for surah/ayah metadata and Warsh/Hafs page mappings. PostgreSQL is the runtime source of truth when connected.
 - PostgreSQL stores the shared reader preferences and bookmarks, source-attributed Shamela result cache, IslamHouse tafsir-audio metadata, and validated Golden Quran verse timings.
 - Scanned page images are **not included in this repository** because redistribution permission for the local Warsh scans has not been verified. Add properly licensed images locally under `public/pages/` (Warsh) and `public/pages-madani/` (Hafs) before using the page reader. The Hafs image source and archive fingerprint, and the unresolved Warsh image-license issue, are documented in the Arabic source notes above.
 - Quran recitation and commentary recordings are streamed from their attributed providers; they are not bundled in the repository. Recordings, service availability, and coverage can change.
 - The default mushaf/reciter combination may use different riwayat; the interface displays a warning. Alafasy recordings use Hafs.
 - Tafsir matching depends on the upstream Shamela result. Each displayed result includes its source citation and direct link for review.
 - Shared state is global to the server and can be changed by any visitor. Do not expose this deployment as a private reading profile or store sensitive information in it.
+- If PostgreSQL is missing or unavailable, the server reports local fallback mode instead of blocking the reader; Quran catalog data still comes from `data/quran.json`, while preferences are saved in that browser.
 - No project software license is declared. Do not assume that the code, fonts, or external Quran page scans may be redistributed; verify the applicable rights before publishing or reusing them.
 
 For detailed audio behavior and synchronization limitations, see [TAFSIR_AUDIO.md](./TAFSIR_AUDIO.md).
