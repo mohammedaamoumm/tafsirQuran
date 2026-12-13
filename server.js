@@ -1,0 +1,899 @@
+const express = require("express");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { initializeDatabase, pool } = require("./database");
+
+const app = express();
+const port = Number(process.env.PORT) || 3000;
+const publicDir = path.join(__dirname, "public");
+let quran = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "quran.json"), "utf8"));
+let ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
+let databaseReady = false;
+
+const tafsirBooks = {
+  "ibn-kathir": {
+    id: 8473,
+    title: "تفسير ابن كثير",
+    author: "إسماعيل بن عمر بن كثير",
+  },
+  tabari: {
+    id: 7798,
+    title: "جامع البيان عن تأويل آي القرآن",
+    author: "محمد بن جرير الطبري",
+  },
+  saadi: {
+    id: 42,
+    title: "تيسير الكريم الرحمن",
+    author: "عبد الرحمن بن ناصر السعدي",
+  },
+};
+const bookOrder = Object.keys(tafsirBooks);
+const tafsirVoice = "ar-SA-HamedNeural";
+const goldenQuranBase = "https://goldenquran.org";
+const goldenQuranReciterId = 91;
+const islamHouseApiBase = "https://api3.islamhouse.com/v3";
+const islamHousePublicApiKey = "paV29H2gm56kvLPy";
+const islamHouseTafsirAuthorId = 2827792;
+const timingCache = new Map();
+let goldenQuranCookiesPromise = null;
+let islamHouseTafsirAudioCatalog = null;
+let islamHouseTafsirAudioCatalogExpiresAt = 0;
+let islamHouseTafsirAudioCatalogPending = null;
+
+app.use(express.static(publicDir));
+app.use("/pages", express.static(path.join(publicDir, "pages"), {
+  maxAge: "7d",
+  immutable: true,
+}));
+app.get("/data/quran.json", (_request, response) => {
+  if (!databaseReady) {
+    response.status(503).json({ error: "بيانات المصحف في قاعدة البيانات غير جاهزة." });
+    return;
+  }
+  response.json(quran);
+});
+
+app.get("/api/health", async (_request, response) => {
+  if (!databaseReady) {
+    response.status(503).json({ status: "unavailable", error: "قاعدة البيانات غير جاهزة." });
+    return;
+  }
+  try {
+    await pool.query("SELECT 1");
+    response.json({ status: "ok" });
+  } catch (error) {
+    console.error("Application health check failed:", error.message);
+    response.status(503).json({ status: "unavailable", error: "تعذر الاتصال بقاعدة البيانات." });
+  }
+});
+
+const readerStateKeys = new Set([
+  "tafsir-quran:last-page",
+  "tafsir-quran:last-ayah",
+  "tafsir-quran:bookmarks",
+  "tafsir-quran:theme",
+  "tafsir-quran:reading-scale",
+  "tafsir-quran:number-style",
+  "tafsir-quran:mushaf-edition",
+  "tafsir-quran:reciter",
+]);
+
+function isValidAyahReference(value) {
+  const match = /^(?:(warsh|hafs):)?(\d{1,3}):(\d{1,3})$/.exec(value);
+  if (!match) return false;
+  const surah = quran.surahs.find((item) => item.n === Number(match[2]));
+  if (!surah) return false;
+  const maxAyahs = match[1] === "hafs"
+    ? surah.ayahsHafs
+    : match[1] === "warsh"
+      ? surah.ayahsWarsh
+      : Math.max(surah.ayahsHafs, surah.ayahsWarsh);
+  return Number(match[3]) >= 1 && Number(match[3]) <= maxAyahs;
+}
+
+function isValidBookmark(bookmark) {
+  if (!bookmark || typeof bookmark !== "object" || Array.isArray(bookmark) ||
+      !Number.isInteger(bookmark.page) || bookmark.page < 1 || bookmark.page > 640) {
+    return false;
+  }
+  const noAyah = bookmark.s === null && bookmark.a === null;
+  const hasAyah = Number.isInteger(bookmark.s) && Number.isInteger(bookmark.a) &&
+    isValidAyahReference(`warsh:${bookmark.s}:${bookmark.a}`);
+  const hasHafs = bookmark.hafs === null ||
+    (typeof bookmark.hafs === "string" && isValidAyahReference(`hafs:${bookmark.hafs}`));
+  return (noAyah || hasAyah) && hasHafs;
+}
+
+function validateReaderStateUpdates(updates) {
+  if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+    return "صيغة بيانات القراءة غير صحيحة.";
+  }
+  const keys = Object.keys(updates);
+  if (!keys.length || keys.some((key) => !readerStateKeys.has(key))) {
+    return "تتضمن بيانات القراءة مفتاحًا غير مسموح.";
+  }
+
+  for (const [key, value] of Object.entries(updates)) {
+    if (typeof value !== "string" || value.length > 1000000) {
+      return "قيمة بيانات القراءة غير صحيحة أو كبيرة جدًا.";
+    }
+    if (key === "tafsir-quran:last-page" &&
+        (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 640)) {
+      return "رقم صفحة القراءة غير صحيح.";
+    }
+    if (key === "tafsir-quran:last-ayah" && !isValidAyahReference(value)) {
+      return "مرجع الآية المحفوظ غير صحيح.";
+    }
+    if (key === "tafsir-quran:bookmarks") {
+      let bookmarks;
+      try {
+        bookmarks = JSON.parse(value);
+      } catch {
+        return "صيغة العلامات المرجعية غير صحيحة.";
+      }
+      if (!Array.isArray(bookmarks) || bookmarks.length > 7000 ||
+          !bookmarks.every(isValidBookmark)) {
+        return "تتضمن العلامات المرجعية موضعًا غير صحيح.";
+      }
+    }
+    if (key === "tafsir-quran:theme" && !["light", "dark"].includes(value)) {
+      return "اختيار المظهر غير صحيح.";
+    }
+    if (key === "tafsir-quran:reading-scale" &&
+        (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) ||
+          Number(value) < 0.85 || Number(value) > 1.6)) {
+      return "حجم القراءة غير صحيح.";
+    }
+    if (key === "tafsir-quran:number-style" &&
+        !["arabic-indic", "western"].includes(value)) {
+      return "طريقة عرض الأرقام غير صحيحة.";
+    }
+    if (key === "tafsir-quran:mushaf-edition" &&
+        !["maghribi-warsh", "madani-hafs"].includes(value)) {
+      return "طبعة المصحف غير صحيحة.";
+    }
+    if (key === "tafsir-quran:reciter" &&
+        !["alafasy-hafs", "alkouchi-warsh"].includes(value)) {
+      return "اختيار القارئ غير صحيح.";
+    }
+  }
+  return null;
+}
+
+app.get("/api/reader-state", async (_request, response) => {
+  if (!databaseReady) {
+    response.status(503).json({ error: "قاعدة البيانات غير جاهزة." });
+    return;
+  }
+  try {
+    const result = await pool.query("SELECT state FROM shared_reader_state WHERE id = 1");
+    response.json({ state: result.rows[0]?.state || {} });
+  } catch (error) {
+    console.error("Shared reader state query failed:", error.message);
+    response.status(500).json({ error: "تعذرت قراءة موضع القراءة المشترك." });
+  }
+});
+
+app.post("/api/reader-state", express.json({ limit: "2mb" }), async (request, response) => {
+  if (!databaseReady) {
+    response.status(503).json({ error: "قاعدة البيانات غير جاهزة." });
+    return;
+  }
+  const updates = request.body?.updates;
+  const validationError = validateReaderStateUpdates(updates);
+  if (validationError) {
+    response.status(400).json({ error: validationError });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE shared_reader_state
+       SET state = state || $1::jsonb, updated_at = now()
+       WHERE id = 1
+       RETURNING state`,
+      [JSON.stringify(updates)]
+    );
+    if (!result.rowCount) throw new Error("Shared reader state row is missing.");
+    response.json({ state: result.rows[0].state });
+  } catch (error) {
+    console.error("Shared reader state update failed:", error.message);
+    response.status(500).json({ error: "تعذر حفظ موضع القراءة المشترك." });
+  }
+});
+
+async function getPersistentCache(cacheKey, maxAgeMs) {
+  const result = await pool.query(
+    `SELECT payload FROM external_catalog_cache
+     WHERE cache_key = $1
+       AND fetched_at > now() - ($2::double precision * interval '1 millisecond')`,
+    [cacheKey, maxAgeMs]
+  );
+  return result.rows[0]?.payload || null;
+}
+
+async function savePersistentCache(cacheKey, payload) {
+  await pool.query(
+    `INSERT INTO external_catalog_cache (cache_key, payload, fetched_at)
+     VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (cache_key) DO UPDATE
+     SET payload = EXCLUDED.payload, fetched_at = EXCLUDED.fetched_at`,
+    [cacheKey, JSON.stringify(payload)]
+  );
+}
+
+function normalizeArabic(value) {
+  return value
+    .replace(/\u0670/g, "\u0627")
+    .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u06D6-\u06ED]/g, "")
+    .replace(/\u0649/g, "\u064A")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseArabicNumber(value) {
+  const ascii = value
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+  return Number(ascii);
+}
+
+function isIslamHouseAudioUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      url.hostname === "d1.islamhouse.com" &&
+      url.pathname.startsWith("/data/ar/ih_sounds/") &&
+      url.pathname.toLowerCase().endsWith(".mp3");
+  } catch {
+    return false;
+  }
+}
+
+function parseIslamHouseTafsirAudioItems(items) {
+  const tafsirTitle = normalizeArabic("تفسير ابن كثير");
+  const normalizedSurahs = quran.surahs
+    .map((surah) => ({
+      ...surah,
+      normalizedName: normalizeArabic(`سورة ${surah.name}`),
+    }))
+    .sort((first, second) => second.normalizedName.length - first.normalizedName.length);
+  const segments = [];
+
+  for (const item of items) {
+    if (!normalizeArabic(item.title || "").includes(tafsirTitle)) continue;
+    for (const attachment of item.attachments || []) {
+      if (attachment.extension_type?.toUpperCase() !== "MP3" ||
+          !isIslamHouseAudioUrl(attachment.url)) continue;
+
+      const description = String(attachment.description || "");
+      const range = description.match(
+        /[\[({]\s*([\d٠-٩۰-۹]+)\s*[-–—]\s*([\d٠-٩۰-۹]+)\s*[\])}]/
+      );
+      if (!range) continue;
+
+      const normalizedDescription = normalizeArabic(description);
+      let matchingSurahs = normalizedSurahs.filter((surah) =>
+        normalizedDescription.includes(surah.normalizedName)
+      );
+      if (!matchingSurahs.length) {
+        const normalizedTitle = normalizeArabic(item.title || "");
+        matchingSurahs = normalizedSurahs.filter((surah) =>
+          normalizedTitle.includes(surah.normalizedName)
+        );
+      }
+      if (matchingSurahs.length !== 1) continue;
+
+      const surah = matchingSurahs[0];
+      const start = parseArabicNumber(range[1]);
+      const end = parseArabicNumber(range[2]);
+      if (!Number.isInteger(start) || !Number.isInteger(end) ||
+          start < 1 || end < start || end > surah.ayahsHafs) continue;
+
+      const publisher = item.prepared_by?.find((person) => person.kind === "source");
+      segments.push({
+        itemId: item.id,
+        itemTitle: item.title,
+        itemUrl: `https://islamhouse.com/ar/audios/${item.id}/`,
+        author: "محمد علي محمد ثاني",
+        publisher: publisher?.title || "IslamHouse",
+        surah: surah.n,
+        surahName: surah.name,
+        start,
+        end,
+        description,
+        audioUrl: attachment.url,
+      });
+    }
+  }
+
+  return segments;
+}
+
+function findRecordedTafsirSegment(segments, surah, start, end = start) {
+  return segments
+    .filter((segment) =>
+      segment.surah === surah && segment.start <= start && segment.end >= end
+    )
+    .sort((first, second) =>
+      (first.end - first.start) - (second.end - second.start)
+    )[0] || null;
+}
+
+async function getIslamHouseTafsirAudioCatalog() {
+  if (islamHouseTafsirAudioCatalog &&
+      islamHouseTafsirAudioCatalogExpiresAt > Date.now()) {
+    return islamHouseTafsirAudioCatalog;
+  }
+  if (islamHouseTafsirAudioCatalogPending) return islamHouseTafsirAudioCatalogPending;
+
+  islamHouseTafsirAudioCatalogPending = (async () => {
+    const cacheKey = "islamhouse:ibn-kathir-audio";
+    const persistedCatalog = await getPersistentCache(cacheKey, 6 * 60 * 60 * 1000);
+    if (persistedCatalog) return persistedCatalog;
+
+    const items = [];
+    for (let pageNumber = 1; pageNumber <= 10; pageNumber += 1) {
+      const url = `${islamHouseApiBase}/${islamHousePublicApiKey}/main/get-author-items/${islamHouseTafsirAuthorId}/audios/ar/ar/${pageNumber}/50/json`;
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) {
+        throw new Error(`تعذر الاتصال بفهرس الصوتيات (HTTP ${response.status}).`);
+      }
+      const page = await response.json();
+      if (!Array.isArray(page.data)) {
+        throw new Error("استجابة فهرس الصوتيات غير صالحة.");
+      }
+      items.push(...page.data);
+      if (!page.links?.next) {
+        const catalog = parseIslamHouseTafsirAudioItems(items);
+        await savePersistentCache(cacheKey, catalog);
+        return catalog;
+      }
+    }
+    throw new Error("تجاوز فهرس الصوتيات الحد المتوقع للصفحات.");
+  })();
+
+  try {
+    islamHouseTafsirAudioCatalog = await islamHouseTafsirAudioCatalogPending;
+    islamHouseTafsirAudioCatalogExpiresAt = Date.now() + 6 * 60 * 60 * 1000;
+    return islamHouseTafsirAudioCatalog;
+  } catch (error) {
+    islamHouseTafsirAudioCatalog = null;
+    islamHouseTafsirAudioCatalogExpiresAt = 0;
+    throw error;
+  } finally {
+    islamHouseTafsirAudioCatalogPending = null;
+  }
+}
+
+function parseToolResult(responseText) {
+  let envelope;
+  try {
+    envelope = JSON.parse(responseText);
+  } catch {
+    const dataLine = responseText
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("data:"));
+    if (!dataLine) throw new Error("تعذر قراءة استجابة الشاملة.");
+    envelope = JSON.parse(dataLine.slice(5).trim());
+  }
+
+  if (envelope.error) {
+    throw new Error("تعذر طلب البيانات من الشاملة.");
+  }
+
+  const contentText = envelope.result?.content?.find(
+    (item) => typeof item.text === "string"
+  )?.text;
+  if (!contentText) throw new Error("لم تُرجع الشاملة محتوى قابلًا للقراءة.");
+
+  try {
+    return JSON.parse(contentText);
+  } catch {
+    throw new Error("تعذر تحليل محتوى الشاملة.");
+  }
+}
+
+async function callShamela(toolName, args) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch("https://mcp.shamela.ws", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: toolName, arguments: args },
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`تعذر الاتصال بالشاملة (HTTP ${response.status}).`);
+    }
+    return parseToolResult(await response.text());
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("انتهت مهلة الاتصال بالشاملة. حاول مرة أخرى.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function getCitation(source) {
+  const markdown = source.citation?.markdown || "";
+  const label = markdown.match(/^\[([^\]]+)\]/)?.[1] || "صفحة المصدر";
+  const url = markdown.match(/\]\((https?:\/\/[^)]+)\)/)?.[1];
+  if (!url) return null;
+  return { label, url };
+}
+
+function getSearchVariants(verseText) {
+  const words = normalizeArabic(verseText).split(" ").filter((word) => word.length > 1);
+  const windowSize = 7;
+  const windows = [
+    words.slice(0, windowSize),
+    words.slice(Math.max(0, words.length - windowSize)),
+  ];
+  const seen = new Set();
+  return windows
+    .map((window) => ({
+      query: window.join(" "),
+      phraseToVerify: window.slice(0, 4).join(" "),
+    }))
+    .filter(({ query, phraseToVerify }) => {
+      if (query.split(" ").length < 3 || !phraseToVerify || seen.has(query)) return false;
+      seen.add(query);
+      return true;
+    });
+}
+
+function escapeXml(value) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function isValidSpeechText(value) {
+  return typeof value === "string" && value.trim().length > 0 &&
+    value.trim().length <= 700 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
+}
+
+function collectSpeechAudio(audioStream) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let ended = false;
+    audioStream.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+    audioStream.once("end", () => {
+      ended = true;
+      resolve(Buffer.concat(chunks));
+    });
+    audioStream.once("error", reject);
+    audioStream.once("close", () => {
+      if (!ended) reject(new Error("انقطع اتصال إنشاء الصوت قبل اكتمال الملف."));
+    });
+  });
+}
+
+function getSetCookieValues(response) {
+  if (typeof response.headers.getSetCookie === "function") {
+    return response.headers.getSetCookie();
+  }
+  const cookie = response.headers.get("set-cookie");
+  return cookie ? [cookie] : [];
+}
+
+function getCookiePair(response, name) {
+  const cookie = getSetCookieValues(response)
+    .find((value) => value.startsWith(`${name}=`));
+  if (!cookie) throw new Error(`تعذر إنشاء إعدادات القارئ (${name}).`);
+  return cookie.split(";", 1)[0];
+}
+
+async function getGoldenQuranCookies() {
+  if (goldenQuranCookiesPromise) return goldenQuranCookiesPromise;
+
+  goldenQuranCookiesPromise = (async () => {
+    const headers = {
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 Edg/133.0.0.0",
+      referer: `${goldenQuranBase}/surah/4/?view=mushaf`,
+    };
+    const csrfResponse = await fetch(`${goldenQuranBase}/preferences/csrf/`, {
+      headers,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!csrfResponse.ok) {
+      throw new Error(`تعذر الاتصال بمصدر توقيت التلاوة (HTTP ${csrfResponse.status}).`);
+    }
+
+    const csrfCookie = getCookiePair(csrfResponse, "csrftoken");
+    const csrfToken = csrfCookie.slice(csrfCookie.indexOf("=") + 1);
+    const preferenceResponse = await fetch(`${goldenQuranBase}/preferences/`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        ...headers,
+        origin: goldenQuranBase,
+        cookie: csrfCookie,
+        "content-type": "application/x-www-form-urlencoded",
+        "x-csrftoken": csrfToken,
+        "x-requested-with": "XMLHttpRequest",
+      },
+      body: new URLSearchParams({ reciter_id: String(goldenQuranReciterId), ajax: "1" }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!preferenceResponse.ok) {
+      throw new Error(`تعذر اختيار القارئ في مصدر التوقيت (HTTP ${preferenceResponse.status}).`);
+    }
+
+    const sessionCookie = getCookiePair(preferenceResponse, "sessionid");
+    return `${csrfCookie}; ${sessionCookie}`;
+  })();
+
+  try {
+    return await goldenQuranCookiesPromise;
+  } catch (error) {
+    goldenQuranCookiesPromise = null;
+    throw error;
+  }
+}
+
+function parseGoldenQuranTimingPage(html, surah) {
+  const expectedAudioUrl = `https://cdn.goldenquran.org/recitations/${goldenQuranReciterId}-${surah}.mp3`;
+  const player = html.match(/window\.PLAYER\s*=\s*\{([\s\S]*?)\};/);
+  const audioUrl = player?.[1].match(/audioUrl:\s*"([^"]+)"/)?.[1];
+  const surahNumber = Number(player?.[1].match(/surahNumber:\s*(\d+)/)?.[1]);
+  if (audioUrl !== expectedAudioUrl || surahNumber !== surah) {
+    throw new Error("لم يطابق مصدر التوقيت تسجيل العيون الكوشي المطلوب.");
+  }
+
+  const timingScript = html.match(/<script\s+id="ayah-timings"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!timingScript) throw new Error("لم تتوفر توقيتات الآيات لهذا التسجيل.");
+  let timings;
+  try {
+    timings = JSON.parse(timingScript[1].trim());
+  } catch {
+    throw new Error("تعذر تحليل توقيتات آيات التسجيل.");
+  }
+
+  const surahData = quran.surahs.find((item) => item.n === surah);
+  if (!surahData || !Array.isArray(timings) || timings.length !== surahData.ayahsHafs) {
+    throw new Error("توقيتات آيات التسجيل غير مكتملة.");
+  }
+  let previousTime = -1;
+  for (let index = 0; index < timings.length; index += 1) {
+    const row = timings[index];
+    if (!Array.isArray(row) || row.length !== 2 || row[0] !== index + 1 ||
+        typeof row[1] !== "number" || !Number.isFinite(row[1]) || row[1] <= previousTime) {
+      throw new Error("توقيتات آيات التسجيل غير صالحة أو غير مرتبة.");
+    }
+    previousTime = row[1];
+  }
+
+  return {
+    surah,
+    reciterId: goldenQuranReciterId,
+    reciterName: "العيون الكوشي",
+    audioUrl,
+    sourceUrl: `${goldenQuranBase}/reciters/${goldenQuranReciterId}/`,
+    timings,
+  };
+}
+
+async function getAlKouchiTimings(surah) {
+  const cached = timingCache.get(surah);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const pending = cached?.pending;
+  if (pending) return pending;
+
+  const request = (async () => {
+    const cacheKey = `goldenquran:timings:${surah}`;
+    const persistedTimings = await getPersistentCache(cacheKey, 10 * 60 * 1000);
+    if (persistedTimings) return persistedTimings;
+
+    const cookies = await getGoldenQuranCookies();
+    const response = await fetch(`${goldenQuranBase}/surah/${surah}/?view=mushaf`, {
+      headers: {
+        cookie: cookies,
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36 Edg/133.0.0.0",
+      },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      throw new Error(`تعذر تحميل توقيتات الآيات (HTTP ${response.status}).`);
+    }
+    const timings = parseGoldenQuranTimingPage(await response.text(), surah);
+    await savePersistentCache(cacheKey, timings);
+    return timings;
+  })();
+  timingCache.set(surah, { pending: request, expiresAt: 0 });
+
+  try {
+    const value = await request;
+    timingCache.set(surah, { value, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return value;
+  } catch (error) {
+    timingCache.delete(surah);
+    throw error;
+  }
+}
+
+async function findTafsir(ayah, preferredBook) {
+  const startingIndex = bookOrder.indexOf(preferredBook);
+  const orderedBooks = [
+    ...bookOrder.slice(startingIndex),
+    ...bookOrder.slice(0, startingIndex),
+  ];
+  const searchVariants = getSearchVariants(ayah.hafsText);
+  if (!searchVariants.length) {
+    return { found: false };
+  }
+
+  for (const bookKey of orderedBooks) {
+    const book = tafsirBooks[bookKey];
+    for (const { query, phraseToVerify } of searchVariants) {
+      const search = await callShamela("shamela_find_scoped", {
+        book_ids: [book.id],
+        query,
+        limit: 3,
+        difficulty: "easy",
+      });
+      const results = Array.isArray(search.results) ? search.results : [];
+      for (const result of results) {
+        const opened = await callShamela("shamela_open_many", {
+          pages: [{
+            book_id: book.id,
+            page_id: result.page_id,
+            scope: "page",
+            max_chars: 16000,
+          }],
+          max_total_chars: 20000,
+        });
+        const source = opened.sources?.find(
+          (item) => item.book_id === book.id && item.page_id === result.page_id
+        );
+        if (!source?.text) continue;
+
+        const normalizedSource = normalizeArabic(source.text);
+        if (!normalizedSource.includes(phraseToVerify)) continue;
+        const citation = getCitation(source);
+        if (!citation) continue;
+
+        return {
+          found: true,
+          title: book.title,
+          author: book.author,
+          text: source.text,
+          citation,
+        };
+      }
+    }
+  }
+  return { found: false };
+}
+
+app.get("/api/tafsir", async (request, response) => {
+  const surah = Number(request.query.s);
+  const ayahNumber = Number(request.query.a);
+  const requestedBook = request.query.source || "ibn-kathir";
+  const ayah = ayahsByKey.get(`${surah}:${ayahNumber}`);
+
+  if (!Number.isInteger(surah) || !Number.isInteger(ayahNumber) || !ayah) {
+    response.status(400).json({ error: "رقم السورة أو الآية غير صحيح." });
+    return;
+  }
+  if (!tafsirBooks[requestedBook]) {
+    response.status(400).json({ error: "مصدر التفسير المطلوب غير معروف." });
+    return;
+  }
+
+  try {
+    const cached = await pool.query(
+      `SELECT result FROM tafsir_cache
+       WHERE source_key = $1 AND surah = $2 AND ayah = $3
+         AND cached_at > now() - interval '24 hours'`,
+      [requestedBook, surah, ayahNumber]
+    );
+    if (cached.rows[0]?.result) {
+      response.json(cached.rows[0].result);
+      return;
+    }
+
+    const result = await findTafsir(ayah, requestedBook);
+    if (result.found) {
+      await pool.query(
+        `INSERT INTO tafsir_cache (source_key, surah, ayah, result, cached_at)
+         VALUES ($1, $2, $3, $4::jsonb, now())
+         ON CONFLICT (source_key, surah, ayah) DO UPDATE
+         SET result = EXCLUDED.result, cached_at = EXCLUDED.cached_at`,
+        [requestedBook, surah, ayahNumber, JSON.stringify(result)]
+      );
+    }
+    response.json(result);
+  } catch (error) {
+    console.error("Tafsir database or Shamela request failed:", error.message);
+    response.status(502).json({
+      error: error.message || "تعذر الوصول إلى مصدر التفسير.",
+    });
+  }
+});
+
+app.get("/api/tafsir-audio", async (request, response) => {
+  const surah = Number(request.query.s);
+  const start = Number(request.query.a);
+  const end = request.query.end === undefined ? start : Number(request.query.end);
+  const surahData = quran.surahs.find((item) => item.n === surah);
+
+  if (!Number.isInteger(surah) || !surahData ||
+      !Number.isInteger(start) || !Number.isInteger(end) ||
+      start < 1 || end < start || end > surahData.ayahsHafs) {
+    response.status(400).json({ error: "رقم السورة أو الآية غير صحيح." });
+    return;
+  }
+
+  try {
+    const catalog = await getIslamHouseTafsirAudioCatalog();
+    const segment = findRecordedTafsirSegment(catalog, surah, start, end);
+    if (!segment) {
+      response.json({ found: false });
+      return;
+    }
+    response.json({ found: true, ...segment });
+  } catch (error) {
+    console.error("IslamHouse tafsir audio lookup failed:", error.message);
+    response.status(502).json({
+      error: error.message || "تعذر الوصول إلى تسجيل التفسير.",
+    });
+  }
+});
+
+app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, response) => {
+  const text = request.body?.text;
+  if (!isValidSpeechText(text)) {
+    response.status(400).json({ error: "نص القراءة الصوتية غير صحيح أو أطول من الحد المسموح." });
+    return;
+  }
+
+  let tts;
+  try {
+    const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+    tts = new MsEdgeTTS({
+      connectionTimeoutMs: 10000,
+      synthesisTimeoutMs: 60000,
+    });
+    await tts.setMetadata(tafsirVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(escapeXml(text.trim()));
+    const audio = await collectSpeechAudio(audioStream);
+    if (!audio.length) throw new Error("لم يُنتج مزود الصوت بيانات صوتية.");
+    response.set({
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "no-store",
+      "X-Tafsir-Voice": tafsirVoice,
+    });
+    response.send(audio);
+  } catch (error) {
+    console.error("Arabic tafsir voice request failed:", error.message);
+    response.status(502).json({ error: "تعذر إنشاء الصوت العربي للتفسير." });
+  } finally {
+    tts?.close();
+  }
+});
+
+app.get("/api/alkouchi-timings", async (request, response) => {
+  const surah = Number(request.query.s);
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+    response.status(400).json({ error: "رقم السورة غير صحيح." });
+    return;
+  }
+
+  try {
+    response.json(await getAlKouchiTimings(surah));
+  } catch (error) {
+    console.error("Al-Kouchi timing request failed:", error.message);
+    response.status(502).json({ error: "تعذر التحقق من توقيت آيات القارئ المختار." });
+  }
+});
+
+app.get("/api/alkouchi-audio", async (request, response) => {
+  const surah = Number(request.query.s);
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+    response.status(400).json({ error: "رقم السورة غير صحيح." });
+    return;
+  }
+
+  const range = request.get("range");
+  if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) {
+    response.status(416).json({ error: "نطاق طلب التسجيل غير صحيح." });
+    return;
+  }
+
+  const controller = new AbortController();
+  const abortOnDisconnect = () => {
+    if (!response.writableEnded) controller.abort();
+  };
+  response.on("close", abortOnDisconnect);
+  try {
+    const audioUrl = `https://cdn.goldenquran.org/recitations/${goldenQuranReciterId}-${surah}.mp3`;
+    const upstream = await fetch(audioUrl, {
+      headers: range ? { range } : {},
+      signal: controller.signal,
+    });
+    if (upstream.status !== 200 && upstream.status !== 206) {
+      throw new Error(`تعذر تحميل تسجيل العيون الكوشي (HTTP ${upstream.status}).`);
+    }
+    if (!upstream.body) throw new Error("لم يُرجع مصدر القارئ ملفًا صوتيًا.");
+
+    response.status(upstream.status);
+    response.set({
+      "Content-Type": "audio/mpeg",
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=3600",
+    });
+    for (const header of ["content-length", "content-range"]) {
+      const value = upstream.headers.get(header);
+      if (value) response.set(header, value);
+    }
+    await pipeline(Readable.fromWeb(upstream.body), response);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    console.error("Al-Kouchi audio proxy failed:", error.message);
+    if (!response.headersSent) {
+      response.status(502).json({ error: "تعذر تحميل تسجيل العيون الكوشي." });
+    } else {
+      response.destroy(error);
+    }
+  } finally {
+    response.off("close", abortOnDisconnect);
+  }
+});
+
+async function startServer() {
+  quran = await initializeDatabase();
+  ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
+  databaseReady = true;
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, () => {
+      console.log(`تفسير القرآن يعمل على http://localhost:${port}`);
+      resolve(server);
+    });
+    server.once("error", reject);
+  });
+}
+
+if (require.main === module) {
+  startServer().catch(async (error) => {
+    console.error("تعذر بدء موقع تفسير القرآن:", error.message);
+    try {
+      await pool.end();
+    } catch (closeError) {
+      console.error("تعذر إغلاق اتصال قاعدة البيانات:", closeError.message);
+    }
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  app,
+  findTafsir,
+  findRecordedTafsirSegment,
+  isValidSpeechText,
+  normalizeArabic,
+  parseIslamHouseTafsirAudioItems,
+  parseGoldenQuranTimingPage,
+  startServer,
+  validateReaderStateUpdates,
+};

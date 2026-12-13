@@ -1,0 +1,1903 @@
+(() => {
+  "use strict";
+
+  const PAGE_LIMITS = {
+    "maghribi-warsh": { min: 3, max: 640 },
+    "madani-hafs": { min: 1, max: 604 },
+  };
+  const STORAGE = {
+    page: "tafsir-quran:last-page",
+    selected: "tafsir-quran:last-ayah",
+    bookmarks: "tafsir-quran:bookmarks",
+    theme: "tafsir-quran:theme",
+    scale: "tafsir-quran:reading-scale",
+    numberStyle: "tafsir-quran:number-style",
+    edition: "tafsir-quran:mushaf-edition",
+    reciter: "tafsir-quran:reciter",
+  };
+  const AUDIO_BASE = "https://everyayah.com/data/Alafasy_128kbps/";
+  const elements = Object.fromEntries(
+    [
+      "searchForm", "locationInput", "surahSelect", "juzSelect", "hizbSelect",
+      "contentsList", "surahsTab", "juzTab", "bookmarksTab", "lastReadLabel",
+      "resumeButton", "bookmarkButton", "bookmarkLabel", "pageSurahLabel",
+      "pageTitleLabel", "pageSheet", "pageContent", "pageImage", "verseHotspots", "pageLoading",
+      "pageInput", "nextPageButton", "previousPageButton", "selectedReference",
+      "verseSelect", "ayahActionHint", "playVerseButton", "playPageButton", "stopAudioButton",
+      "sourceSelect", "loadTafsirButton", "tafsirResult", "speakTafsirButton",
+      "openTafsirDialogButton", "tafsirDialog", "tafsirDialogTitle", "tafsirDialogContent",
+      "loadRecordedTafsirButton", "recordedTafsirAudioStatus", "recordedTafsirAudio",
+      "recordedTafsirSource", "recordedTafsirFileSource",
+      "pauseSpeechButton", "resumeSpeechButton", "stopSpeechButton", "speechRate",
+      "speechVoiceNote", "tafsirRecitationSource",
+      "fontDownButton", "fontUpButton", "themeButton", "methodButton",
+      "methodButtonBottom", "methodDialog", "sourcesButton",
+      "sourcesButtonBottom", "sourcesDialog", "readingOptionsButton",
+      "settingsDialog", "editionSelect", "numberStyleSelect", "reciterSelect",
+      "recitationName", "recitationDescription", "reciterNote", "reciterSource",
+      "recitationTracker", "recitationNowPlaying", "recitationProgressBar",
+      "recitationProgressFill", "followRecitationToggle",
+      "pageTotalLabel", "pageSourceLink", "pageSourceLabel", "pageArchiveReference",
+      "warshEditionReference",
+      "editionNote", "pageEditionNotice", "ayahClickHint", "pageCount", "editionBrand",
+      "riwayaWarning", "methodRiwayaWarning",
+      "liveStatus", "audioPlayer",
+    ].map((id) => [id, document.getElementById(id)])
+  );
+
+  let data;
+  let sharedState = Object.create(null);
+  let sharedStateReady = false;
+  let pendingStateUpdates = Object.create(null);
+  let stateSaveTimer = null;
+  let stateSaveInProgress = false;
+  let stateSyncRetries = 0;
+  let edition = "maghribi-warsh";
+  let page = pageMinimum();
+  let selectedAyah = null;
+  let selectedHafsKey = null;
+  let listMode = "surahs";
+  let audioQueue = [];
+  let audioQueueIndex = 0;
+  let wholeSurahPlayback = false;
+  let wholeSurahTimings = [];
+  let wholeSurahNumber = null;
+  let recitationRequestController = null;
+  let activeRecitationAyah = null;
+  let activeRecitationKey = null;
+  let loadedTafsir = null;
+  let tafsirRequestController = null;
+  let tafsirRequestId = 0;
+  let selectedTafsirContext = null;
+  let tafsirSpeechQueue = [];
+  let tafsirSpeechIndex = 0;
+  let tafsirSpeechActive = false;
+  let tafsirSpeechPreparing = false;
+  let tafsirSpeechSequence = 0;
+  let tafsirSpeechRequestController = null;
+  let tafsirSpeechObjectUrl = null;
+  let activeTafsirSpeechSegment = null;
+  let advancingTafsirSpeech = false;
+  let recordedTafsirRequestController = null;
+  let recordedTafsirRequestId = 0;
+  let recordedTafsirDetails = null;
+  let readingScale = 1;
+  let numberStyle = "arabic-indic";
+
+  function pageMinimum() {
+    return PAGE_LIMITS[edition].min;
+  }
+
+  function pageMaximum() {
+    return PAGE_LIMITS[edition].max;
+  }
+
+  function toArabicDigits(value) {
+    const text = String(value);
+    return numberStyle === "arabic-indic"
+      ? text.replace(/\d/g, (digit) => "٠١٢٣٤٥٦٧٨٩"[Number(digit)])
+      : text;
+  }
+
+  function toAsciiDigits(value) {
+    return String(value)
+      .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+  }
+
+  function showStatus(message, isError = false) {
+    elements.liveStatus.textContent = message;
+    elements.liveStatus.classList.toggle("is-error", isError);
+  }
+
+  function getStoredItem(key) {
+    const value = sharedState[key];
+    return typeof value === "string" ? value : null;
+  }
+
+  function scheduleSharedStateSave(delay = 250) {
+    if (!sharedStateReady || stateSaveTimer !== null) return;
+    stateSaveTimer = window.setTimeout(() => {
+      stateSaveTimer = null;
+      void flushSharedState();
+    }, delay);
+  }
+
+  async function flushSharedState() {
+    const keys = Object.keys(pendingStateUpdates);
+    if (!sharedStateReady || stateSaveInProgress || !keys.length) return;
+    const updates = pendingStateUpdates;
+    pendingStateUpdates = Object.create(null);
+    stateSaveInProgress = true;
+    try {
+      const response = await fetch("/api/reader-state", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ updates }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تعذر حفظ بيانات القراءة.");
+      stateSyncRetries = 0;
+    } catch (error) {
+      pendingStateUpdates = Object.assign(Object.create(null), updates, pendingStateUpdates);
+      console.error("Shared reader state save failed:", error);
+      showStatus("تعذر حفظ موضع القراءة في قاعدة البيانات؛ ستتم إعادة المحاولة.", true);
+      stateSyncRetries += 1;
+      if (stateSyncRetries <= 3) scheduleSharedStateSave(5000);
+    } finally {
+      stateSaveInProgress = false;
+      if (Object.keys(pendingStateUpdates).length && stateSyncRetries === 0) {
+        scheduleSharedStateSave();
+      }
+    }
+  }
+
+  function setStoredItem(key, value) {
+    const text = String(value);
+    sharedState[key] = text;
+    if (!sharedStateReady) return;
+    pendingStateUpdates[key] = text;
+    scheduleSharedStateSave();
+  }
+
+  function readLegacyBrowserState() {
+    const legacy = Object.create(null);
+    try {
+      Object.values(STORAGE).forEach((key) => {
+        const value = localStorage.getItem(key);
+        if (value !== null) legacy[key] = value;
+      });
+    } catch (error) {
+      console.warn("تعذرت قراءة بيانات القراءة القديمة من المتصفح:", error);
+    }
+    return legacy;
+  }
+
+  async function loadSharedReaderState() {
+    const response = await fetch("/api/reader-state");
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "تعذر تحميل بيانات القراءة المشتركة.");
+    let state = result.state;
+    let migrationWarning = "";
+    if (!state || typeof state !== "object" || Array.isArray(state)) {
+      throw new Error("استجابة بيانات القراءة المشتركة غير صالحة.");
+    }
+
+    const legacy = readLegacyBrowserState();
+    const missingLegacy = Object.fromEntries(
+      Object.entries(legacy).filter(([key]) => !Object.hasOwn(state, key))
+    );
+    if (Object.keys(missingLegacy).length) {
+      try {
+        const migrationResponse = await fetch("/api/reader-state", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ updates: missingLegacy }),
+        });
+        const migrationResult = await migrationResponse.json();
+        if (!migrationResponse.ok) {
+          throw new Error(migrationResult.error || "تعذر نقل البيانات القديمة.");
+        }
+        state = migrationResult.state;
+      } catch (error) {
+        console.error("Legacy reader state migration failed:", error);
+        migrationWarning = "تعذر نقل بعض بيانات المتصفح القديمة إلى قاعدة البيانات.";
+      }
+    }
+    return { state, migrationWarning };
+  }
+
+  function getPageAyahs(pageNumber) {
+    const pageData = (edition === "madani-hafs" ? data.hafsPages : data.pages)[String(pageNumber)];
+    return pageData ? pageData.ayahs.map((index) => data.ayahs[index]).filter(Boolean) : [];
+  }
+
+  function getPageData(pageNumber) {
+    return (edition === "madani-hafs" ? data.hafsPages : data.pages)[String(pageNumber)];
+  }
+
+  function getAyahPage(ayah) {
+    return edition === "madani-hafs" ? ayah.hafs.page : ayah.page;
+  }
+
+  function getEditionStarts(field, starts) {
+    if (edition !== "madani-hafs") return starts;
+    const result = new Map();
+    data.ayahs.forEach((ayah) => {
+      const number = ayah.hafs[field];
+      if (!result.has(number)) {
+        result.set(number, {
+          n: number,
+          page: ayah.hafs.page,
+          s: ayah.s,
+          a: ayah.a,
+        });
+      }
+    });
+    return [...result.values()].sort((first, second) => first.n - second.n);
+  }
+
+  function getSurahStartPage(surah) {
+    const firstAyah = data.ayahs.find((ayah) => ayah.s === surah.n);
+    return firstAyah ? getAyahPage(firstAyah) : surah.startPage;
+  }
+
+  function getSurah(surahNumber) {
+    return data.surahs.find((surah) => surah.n === surahNumber);
+  }
+
+  function getAyahForHafsKey(key) {
+    const [surah, number] = key.split(":").map(Number);
+    const mapped = data.ayahs.find((ayah) =>
+      ayah.hafs.surah === surah && number >= ayah.hafs.start && number <= ayah.hafs.end
+    );
+    if (mapped) return mapped;
+    if (surah === 1 && number === 1) {
+      // Fatiha's basmala is numbered differently in the two datasets.
+      return data.ayahs.find((ayah) => ayah.s === 1 && ayah.a === 1) || null;
+    }
+    return null;
+  }
+
+  function getSavedAyah() {
+    const savedKey = getStoredItem(STORAGE.selected);
+    if (!savedKey) return null;
+    if (savedKey.startsWith("hafs:")) {
+      const hafsKey = savedKey.slice(5);
+      const ayah = getAyahForHafsKey(hafsKey);
+      if (edition === "madani-hafs" && data.hafsVersePages[hafsKey]) {
+        selectedHafsKey = hafsKey;
+      }
+      return ayah;
+    }
+    const warshKey = savedKey.startsWith("warsh:") ? savedKey.slice(6) : savedKey;
+    const [surah, number] = warshKey.split(":").map(Number);
+    const ayah = data.ayahs.find((item) => item.s === surah && item.a === number) || null;
+    if (edition === "madani-hafs" && ayah) {
+      selectedHafsKey = `${ayah.hafs.surah}:${ayah.hafs.start}`;
+    }
+    return ayah;
+  }
+
+  function referenceFor(ayah) {
+    const key = edition === "madani-hafs"
+      ? selectedAyah?.i === ayah.i && selectedHafsKey
+        ? selectedHafsKey
+        : `${ayah.hafs.surah}:${ayah.hafs.start}`
+      : `${ayah.s}:${ayah.a}`;
+    return referenceForHafsKey(key);
+  }
+
+  function referenceForHafsKey(key) {
+    const [surahNumber, ayahNumber] = key.split(":").map(Number);
+    return `${getSurah(surahNumber)?.name || "سورة"} · ${toArabicDigits(surahNumber)}:${toArabicDigits(ayahNumber)}`;
+  }
+
+  function currentPageLabel(pageNumber) {
+    const surahNames = [...new Set(
+      getPageAyahs(pageNumber).map((ayah) => getSurah(ayah.s)?.name).filter(Boolean)
+    )];
+    return surahNames.join("، ") || "صفحة المصحف";
+  }
+
+  function saveLocation() {
+    setStoredItem(STORAGE.page, String(page));
+    if (selectedAyah) {
+      const selectedKey = edition === "madani-hafs" && selectedHafsKey
+        ? `hafs:${selectedHafsKey}`
+        : `warsh:${selectedAyah.s}:${selectedAyah.a}`;
+      setStoredItem(STORAGE.selected, selectedKey);
+    }
+    elements.lastReadLabel.textContent = `صفحة ${toArabicDigits(page)}`;
+  }
+
+  function loadBookmarks() {
+    try {
+      const bookmarks = JSON.parse(getStoredItem(STORAGE.bookmarks) || "[]");
+      return Array.isArray(bookmarks) ? bookmarks : [];
+    } catch (error) {
+      console.warn("تعذر قراءة العلامات المحفوظة:", error);
+      return [];
+    }
+  }
+
+  function saveBookmarks(bookmarks) {
+    setStoredItem(STORAGE.bookmarks, JSON.stringify(bookmarks));
+  }
+
+  function initializeSelectors() {
+    elements.surahSelect.replaceChildren(new Option("السور", ""));
+    elements.juzSelect.replaceChildren(new Option("الأجزاء", ""));
+    elements.hizbSelect.replaceChildren(new Option("الأحزاب", ""));
+    data.surahs.forEach((surah) => {
+      const option = document.createElement("option");
+      option.value = String(surah.n);
+      option.textContent = `${toArabicDigits(surah.n)}. ${surah.name}`;
+      elements.surahSelect.append(option);
+    });
+
+    getEditionStarts("juz", data.juzStarts).forEach((juz) => {
+      const option = document.createElement("option");
+      option.value = String(juz.page);
+      option.textContent = `الجزء ${toArabicDigits(juz.n)}`;
+      elements.juzSelect.append(option);
+    });
+
+    getEditionStarts("hizb", data.hizbStarts).forEach((hizb) => {
+      const option = document.createElement("option");
+      option.value = String(hizb.page);
+      option.textContent = `الحزب ${toArabicDigits(hizb.n)}`;
+      elements.hizbSelect.append(option);
+    });
+  }
+
+  function applyNumberStyle() {
+    elements.numberStyleSelect.value = numberStyle;
+    document.querySelectorAll("[data-number]").forEach((element) => {
+      element.textContent = toArabicDigits(element.dataset.number);
+    });
+    elements.pageTotalLabel.textContent = `من ${toArabicDigits(pageMaximum())}`;
+    elements.locationInput.placeholder = numberStyle === "arabic-indic"
+      ? "الصفحة ٤٣ أو ٢:٢٥٥"
+      : "الصفحة 43 أو 2:255";
+    updatePageDescription();
+    elements.verseSelect.querySelectorAll("option").forEach((option) => {
+      const [surahNumber, ayahNumber] = option.value.split(":").map(Number);
+      option.textContent = `${getSurah(surahNumber)?.name || "سورة"} — الآية ${toArabicDigits(ayahNumber)}`;
+    });
+    renderHotspots();
+    if (selectedAyah) {
+      elements.selectedReference.textContent = referenceFor(selectedAyah);
+    }
+    renderContents();
+  }
+
+  function updateRiwayaWarning() {
+    const mushaf = edition === "madani-hafs" ? "مصحف المدينة برواية حفص" : "المصحف المغربي برواية ورش";
+    const reciter = elements.reciterSelect.value === "alkouchi-warsh"
+      ? "العيون الكوشي برواية ورش"
+      : "مشاري راشد العفاسي برواية حفص";
+    const warning = `المصحف المعروض ${mushaf}، والتلاوة ${reciter}.`;
+    elements.riwayaWarning.textContent = warning;
+    elements.methodRiwayaWarning.textContent = warning;
+    if ((edition === "madani-hafs") !== (elements.reciterSelect.value === "alafasy-hafs")) {
+      elements.riwayaWarning.textContent += " انتبه لاختلاف الروايتين.";
+      elements.methodRiwayaWarning.textContent += " انتبه لاختلاف الروايتين.";
+    }
+  }
+
+  function updateReciterControls() {
+    const warshReader = elements.reciterSelect.value === "alkouchi-warsh";
+    elements.recitationName.textContent = warshReader ? "تلاوة السورة" : "تلاوة الآية";
+    elements.recitationDescription.textContent = warshReader
+      ? "العيون الكوشي · ورش عن نافع"
+      : "مشاري راشد العفاسي · حفص";
+    elements.reciterNote.textContent = warshReader
+      ? "تسجيل السورة مع تتبّع الآية الحالية والانتقال إلى صفحتها أثناء التلاوة."
+      : "تلاوة آية بآية من EveryAyah.";
+    elements.reciterSource.hidden = !warshReader;
+    elements.playVerseButton.innerHTML = warshReader
+      ? '<span aria-hidden="true">▶</span> استمع لسورة الآية كاملة'
+      : '<span aria-hidden="true">▶</span> استمع للآية المحددة';
+    elements.playVerseButton.title = warshReader
+      ? "تشغيل سورة الآية المحددة كاملة مع تتبّع موضع التلاوة"
+      : "تشغيل الآية المحددة بصوت مشاري راشد العفاسي";
+    elements.playPageButton.disabled = warshReader;
+    elements.playPageButton.title = warshReader
+      ? "ابدأ تلاوة السورة كاملة من زر التلاوة"
+      : "تشغيل آيات الصفحة بالتتابع";
+    elements.speechVoiceNote.textContent =
+      `قراءة النص بصوت عربي اصطناعي HamedNeural؛ التسجيل الحقيقي المتاح يظهر في نافذة التفسير. الآيات المقتبسة تُتلى بصوت ${warshReader ? "العيون الكوشي" : "مشاري العفاسي"} المختار.`;
+    elements.tafsirRecitationSource.href = warshReader
+      ? "https://goldenquran.org/reciters/91/"
+      : "https://everyayah.com/data/Alafasy_128kbps/";
+    elements.tafsirRecitationSource.textContent = warshReader
+      ? "مصدر تسجيل وتوقيت آيات العيون الكوشي ↗"
+      : "مصدر تلاوة مشاري العفاسي آيةً آية ↗";
+    if (warshReader) {
+      elements.reciterSource.href = "https://goldenquran.org/reciters/91/";
+      elements.reciterSource.textContent = "مصدر التسجيل وتوقيتات الآيات ↗";
+    }
+    updateRiwayaWarning();
+  }
+
+  function updateContentsTabs() {
+    const tabByMode = {
+      surahs: elements.surahsTab,
+      juz: elements.juzTab,
+      bookmarks: elements.bookmarksTab,
+    };
+    Object.entries(tabByMode).forEach(([mode, tab]) => {
+      const active = mode === listMode;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    elements.contentsList.setAttribute(
+      "aria-labelledby",
+      tabByMode[listMode].id
+    );
+    renderContents();
+  }
+
+  function createContentsItem(title, detail, onClick, current = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `contents-item${current ? " is-current" : ""}`;
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    const small = document.createElement("small");
+    small.textContent = detail;
+    button.append(strong, small);
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function renderContents() {
+    const fragment = document.createDocumentFragment();
+    if (listMode === "surahs") {
+      data.surahs.forEach((surah) => {
+        fragment.append(createContentsItem(
+          surah.name,
+          `صفحة ${toArabicDigits(getSurahStartPage(surah))}`,
+          () => {
+            const firstAyah = data.ayahs.find((ayah) => ayah.s === surah.n);
+            navigateTo(getAyahPage(firstAyah), firstAyah);
+          },
+          getPageAyahs(page).some((ayah) => ayah.s === surah.n)
+        ));
+      });
+    } else if (listMode === "juz") {
+      getEditionStarts("juz", data.juzStarts).forEach((juz) => {
+        fragment.append(createContentsItem(
+          `الجزء ${toArabicDigits(juz.n)}`,
+          `صفحة ${toArabicDigits(juz.page)}`,
+          () => navigateTo(juz.page, data.ayahs.find((ayah) => ayah.s === juz.s && ayah.a === juz.a)),
+          getPageData(page)?.juz === juz.n
+        ));
+      });
+    } else {
+      const bookmarks = loadBookmarks();
+      if (bookmarks.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "contents-empty";
+        empty.textContent = "لم تحفظ علامات بعد. استخدم زر «أضف علامة» لحفظ موضعك.";
+        fragment.append(empty);
+      }
+      bookmarks.forEach((bookmark, index) => {
+        const ayah = bookmark.s && bookmark.a
+          ? data.ayahs.find((item) => item.s === bookmark.s && item.a === bookmark.a)
+          : null;
+        const hafsKey = bookmark.hafs || null;
+        const button = createContentsItem(
+          hafsKey
+            ? referenceForHafsKey(hafsKey)
+            : ayah ? referenceFor(ayah) : `صفحة ${toArabicDigits(bookmark.page)}`,
+          `علامة ${toArabicDigits(index + 1)}`,
+          () => {
+            if (edition === "madani-hafs" && hafsKey && data.hafsVersePages[hafsKey]) {
+              selectedHafsKey = hafsKey;
+              navigateTo(data.hafsVersePages[hafsKey], getAyahForHafsKey(hafsKey));
+            } else {
+              selectedHafsKey = null;
+              navigateTo(ayah ? getAyahPage(ayah) : bookmark.page, ayah);
+            }
+          }
+        );
+        fragment.append(button);
+      });
+    }
+    elements.contentsList.replaceChildren(fragment);
+  }
+
+  function updatePageDescription() {
+    const pageAyahs = getPageAyahs(page);
+    const surahNames = [...new Set(pageAyahs.map((ayah) => getSurah(ayah.s)?.name).filter(Boolean))];
+    elements.pageSurahLabel.textContent = surahNames.join(" · ") || "المصحف الشريف";
+    elements.pageTitleLabel.textContent = `الصفحة ${toArabicDigits(page)}`;
+    elements.pageInput.value = toArabicDigits(page);
+    elements.pageTotalLabel.textContent = `من ${toArabicDigits(pageMaximum())}`;
+    elements.pageCount.dataset.number = String(pageMaximum());
+    elements.pageCount.textContent = toArabicDigits(pageMaximum());
+    elements.editionBrand.textContent = edition === "madani-hafs"
+      ? "مصحف المدينة برواية حفص"
+      : "مصحف ورش عن نافع";
+    document.title = edition === "madani-hafs"
+      ? "تفسير القرآن | مصحف المدينة برواية حفص"
+      : "تفسير القرآن | مصحف ورش";
+    elements.previousPageButton.disabled = page <= pageMinimum();
+    elements.nextPageButton.disabled = page >= pageMaximum();
+    const editionName = edition === "madani-hafs" ? "مصحف المدينة برواية حفص" : "المصحف المغربي برواية ورش";
+    elements.pageImage.alt = `صفحة ${toArabicDigits(page)} من ${editionName}`;
+    const pageData = getPageData(page);
+    elements.surahSelect.value = String(pageData?.surah || "");
+    const juz = pageData?.juz;
+    const juzStart = getEditionStarts("juz", data.juzStarts).find((item) => item.n === juz);
+    elements.juzSelect.value = juzStart ? String(juzStart.page) : "";
+    const hizb = pageData?.hizb;
+    const hizbStart = getEditionStarts("hizb", data.hizbStarts).find((item) => item.n === hizb);
+    elements.hizbSelect.value = hizbStart ? String(hizbStart.page) : "";
+    elements.pageSourceLink.href = edition === "madani-hafs"
+      ? "https://qurancomplex.gov.sa/mushaf-printing"
+      : "https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi";
+    elements.pageSourceLabel.textContent = edition === "madani-hafs"
+      ? "مجمع الملك فهد · مصحف المدينة 1441هـ (حفص)"
+      : "مستودع صور ورش (غير رسمي)";
+    elements.pageArchiveReference.hidden = edition !== "madani-hafs";
+    elements.warshEditionReference.hidden = edition === "madani-hafs";
+    elements.pageEditionNotice.hidden = edition !== "madani-hafs";
+    elements.ayahClickHint.hidden = edition === "madani-hafs";
+    elements.editionNote.textContent = edition === "madani-hafs"
+      ? "الصور من حزمة 1441هـ التي نشرها مجمع الملك فهد رسميًا وأُرشف رابطها في 2 أبريل 2025. صفحة المجمع الحالية تعرض بصمة مختلفة، لذلك لا ندّعي تطابق النسختين."
+      : "الطبعة الحالية ورش عن نافع؛ مصدر صورها غير رسمي كما هو موضح أسفل المصحف.";
+  }
+
+  function updateVerseSelect() {
+    const verses = getPageAyahs(page);
+    elements.verseSelect.replaceChildren();
+    const hafsVerseList = edition === "madani-hafs"
+      ? getPageData(page)?.verses || []
+      : null;
+    (hafsVerseList || verses).forEach((verse) => {
+      const ayah = hafsVerseList
+        ? getAyahForHafsKey(`${verse[0]}:${verse[1]}`)
+        : verse;
+      if (!ayah) return;
+      const option = document.createElement("option");
+      const key = hafsVerseList ? `${verse[0]}:${verse[1]}` : `${ayah.s}:${ayah.a}`;
+      option.value = key;
+      const [surahNumber, ayahNumber] = key.split(":").map(Number);
+      option.textContent = `${getSurah(surahNumber)?.name || "سورة"} — الآية ${toArabicDigits(ayahNumber)}`;
+      elements.verseSelect.append(option);
+    });
+
+    if (edition === "madani-hafs") {
+      const currentKeyAvailable = hafsVerseList?.some(([surah, number]) =>
+        `${surah}:${number}` === selectedHafsKey
+      );
+      if (!currentKeyAvailable) {
+        const saved = getStoredItem(STORAGE.selected) || "";
+        const savedHafsKey = saved.startsWith("hafs:") ? saved.slice(5) : "";
+        selectedHafsKey = hafsVerseList?.some(([surah, number]) =>
+          `${surah}:${number}` === savedHafsKey
+        )
+          ? saved.slice(5)
+          : hafsVerseList?.[0]?.join(":") || null;
+      }
+      selectedAyah = selectedHafsKey ? getAyahForHafsKey(selectedHafsKey) : null;
+    } else if (!selectedAyah || !verses.includes(selectedAyah)) {
+      const saved = getStoredItem(STORAGE.selected) || "";
+      const savedKey = saved.startsWith("warsh:") ? saved.slice(6) : saved;
+      const matching = verses.find((ayah) => `${ayah.s}:${ayah.a}` === savedKey);
+      selectedAyah = matching || verses[0] || null;
+      selectedHafsKey = null;
+    }
+    if (edition === "madani-hafs" && selectedHafsKey) {
+      elements.verseSelect.value = selectedHafsKey;
+    } else if (selectedAyah) {
+      elements.verseSelect.value = `${selectedAyah.s}:${selectedAyah.a}`;
+    }
+    updateSelectedAyah();
+  }
+
+  function renderHotspots() {
+    if (edition === "madani-hafs") {
+      elements.verseHotspots.replaceChildren();
+      return;
+    }
+    if (!data || !elements.pageImage.complete || !elements.pageImage.naturalHeight) return;
+    const pageAyahs = getPageAyahs(page);
+    const content = elements.pageContent.getBoundingClientRect();
+    const imageWidth = elements.pageImage.naturalWidth;
+    const imageHeight = elements.pageImage.naturalHeight;
+    const scale = Math.min(content.width / imageWidth, content.height / imageHeight);
+    const renderedWidth = imageWidth * scale;
+    const renderedHeight = imageHeight * scale;
+    const offsetX = (content.width - renderedWidth) / 2;
+    const offsetY = (content.height - renderedHeight) / 2;
+    const verseYScale = imageWidth / imageHeight;
+    const fragment = document.createDocumentFragment();
+    pageAyahs.forEach((ayah) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      const classes = ["verse-hotspot"];
+      if (selectedAyah?.i === ayah.i) classes.push("is-active");
+      if (activeRecitationAyah?.i === ayah.i && !elements.audioPlayer.paused) {
+        classes.push("is-playing");
+      }
+      button.className = classes.join(" ");
+      button.style.left = `${((offsetX + ayah.x * renderedWidth) / content.width) * 100}%`;
+      button.style.top = `${((offsetY + ayah.y * verseYScale * renderedHeight) / content.height) * 100}%`;
+      button.setAttribute("aria-label", `سورة ${getSurah(ayah.s)?.name}، الآية ${toArabicDigits(ayah.a)}`);
+      button.title = `${getSurah(ayah.s)?.name} ${toArabicDigits(ayah.a)}`;
+      button.addEventListener("click", () => selectAyah(ayah));
+      fragment.append(button);
+    });
+    elements.verseHotspots.replaceChildren(fragment);
+  }
+
+  function setBookmarkState() {
+    const saved = loadBookmarks().some((bookmark) =>
+      selectedAyah
+        ? edition === "madani-hafs" && selectedHafsKey
+          ? bookmark.hafs === selectedHafsKey
+          : bookmark.s === selectedAyah.s && bookmark.a === selectedAyah.a
+        : bookmark.page === page
+    );
+    elements.bookmarkButton.setAttribute("aria-pressed", String(saved));
+    elements.bookmarkLabel.textContent = saved ? "إزالة العلامة" : "أضف علامة";
+    elements.bookmarkButton.querySelector("span").textContent = saved ? "★" : "☆";
+  }
+
+  function updateSelectedAyah() {
+    const tafsirContext = getTafsirContextKey();
+    if (tafsirContext !== selectedTafsirContext) {
+      selectedTafsirContext = tafsirContext;
+      resetTafsirContext();
+    }
+
+    if (selectedAyah) {
+      elements.selectedReference.textContent = referenceFor(selectedAyah);
+      elements.verseSelect.value = edition === "madani-hafs" && selectedHafsKey
+        ? selectedHafsKey
+        : `${selectedAyah.s}:${selectedAyah.a}`;
+      elements.ayahActionHint.textContent =
+        "التلاوة بالقارئ المحدد أدناه، والتفسير من المصدر المختار.";
+    } else {
+      elements.selectedReference.textContent = "لا توجد آية في هذه الصفحة";
+      elements.ayahActionHint.textContent = "اختر آية من الصورة أو القائمة لتفعيل التلاوة والتفسير.";
+    }
+    elements.playVerseButton.disabled = !selectedAyah;
+    renderHotspots();
+    setBookmarkState();
+    saveLocation();
+  }
+
+  function getTafsirContextKey() {
+    if (!selectedAyah) return null;
+    const ayahKey = edition === "madani-hafs" && selectedHafsKey
+      ? selectedHafsKey
+      : `${selectedAyah.s}:${selectedAyah.a}`;
+    return `${edition}:${ayahKey}:${elements.sourceSelect.value}`;
+  }
+
+  function setTafsirPrompt(message, busy = false) {
+    const empty = document.createElement("div");
+    empty.className = "empty-tafsir";
+    const mark = document.createElement("span");
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "۞";
+    const text = document.createElement("p");
+    text.textContent = message;
+    empty.append(mark, text);
+    elements.tafsirResult.replaceChildren(empty);
+    elements.tafsirResult.setAttribute("aria-busy", String(busy));
+  }
+
+  function updateTafsirButton(loading = false) {
+    elements.loadTafsirButton.disabled = loading || !selectedAyah;
+    elements.loadTafsirButton.innerHTML = loading
+      ? '<span aria-hidden="true">…</span> جارٍ التحقق من المصدر'
+      : '<span aria-hidden="true">⌕</span> اعرض تفسير الآية المحددة';
+  }
+
+  function resetTafsirContext() {
+    tafsirRequestId += 1;
+    stopTafsirSpeech(false);
+    if (tafsirRequestController) {
+      tafsirRequestController.abort();
+      tafsirRequestController = null;
+    }
+    loadedTafsir = null;
+    elements.openTafsirDialogButton.disabled = true;
+    clearRecordedTafsirAudio(true);
+    setSpeechControls(false);
+    updateTafsirButton();
+    setTafsirPrompt(selectedAyah
+      ? `سيظهر هنا تفسير ${referenceFor(selectedAyah)} من المصدر المختار.`
+      : "اختر آية، ثم اطلب تفسيرها من الشاملة.");
+  }
+
+  function selectAyah(ayah) {
+    selectedAyah = ayah;
+    selectedHafsKey = edition === "madani-hafs"
+      ? `${ayah.hafs.surah}:${ayah.hafs.start}`
+      : null;
+    const ayahPage = getAyahPage(ayah);
+    if (ayahPage !== page) {
+      navigateTo(ayahPage, ayah);
+      return;
+    }
+    updateSelectedAyah();
+    showStatus(`تم تحديد ${referenceFor(ayah)}.`);
+  }
+
+  function animatePageTurn(direction) {
+    const currentImage = elements.pageImage.currentSrc || elements.pageImage.src;
+    if (!currentImage || !elements.pageImage.naturalHeight) return;
+
+    const activeTurn = elements.pageSheet.querySelector(".page-turn-leaf");
+    if (activeTurn) activeTurn.remove();
+
+    const leaf = document.createElement("div");
+    leaf.className = `page-turn-leaf ${direction < 0 ? "is-backward" : "is-forward"}`;
+    leaf.setAttribute("aria-hidden", "true");
+
+    const front = document.createElement("div");
+    front.className = "page-turn-face page-turn-front";
+    const frontImage = document.createElement("img");
+    frontImage.src = currentImage;
+    frontImage.alt = "";
+    frontImage.draggable = false;
+    front.append(frontImage);
+
+    const back = document.createElement("div");
+    back.className = "page-turn-face page-turn-back";
+    leaf.append(front, back);
+    leaf.addEventListener("animationend", () => leaf.remove(), { once: true });
+    elements.pageSheet.append(leaf);
+    window.setTimeout(() => leaf.remove(), 900);
+  }
+
+  function navigateTo(pageNumber, ayah = null, direction = 0) {
+    const targetPage = Math.max(pageMinimum(), Math.min(pageMaximum(), Number(pageNumber)));
+    if (!Number.isInteger(targetPage)) {
+      showStatus(`أدخل رقم صفحة صحيحًا بين ${toArabicDigits(pageMinimum())} و${toArabicDigits(pageMaximum())}.`, true);
+      return;
+    }
+    if (page !== targetPage) {
+      const pageDelta = targetPage - page;
+      if (Math.abs(pageDelta) === 1) animatePageTurn(direction || pageDelta);
+      page = targetPage;
+    }
+    selectedAyah = ayah && getPageAyahs(targetPage).includes(ayah) ? ayah : null;
+    if (!selectedAyah) selectedHafsKey = null;
+    elements.pageLoading.classList.remove("is-hidden");
+    const imageFolder = edition === "madani-hafs" ? "pages-madani" : "pages";
+    elements.pageImage.src = `/${imageFolder}/${String(targetPage).padStart(3, "0")}.png`;
+    updatePageDescription();
+    updateVerseSelect();
+    updateContentsTabs();
+    saveLocation();
+    showStatus(`الصفحة ${toArabicDigits(targetPage)} · ${currentPageLabel(targetPage)}`);
+  }
+
+  function selectAyahByKey(key) {
+    if (edition === "madani-hafs") {
+      const ayah = getAyahForHafsKey(key);
+      if (!ayah || !data.hafsVersePages[key]) {
+        showStatus("لم يُعثر على هذه الآية في فهرس مصحف المدينة.", true);
+        return;
+      }
+      selectedAyah = ayah;
+      selectedHafsKey = key;
+      const targetPage = data.hafsVersePages[key];
+      navigateTo(targetPage, ayah, Math.sign(targetPage - page));
+      return;
+    }
+    const ayah = data.ayahs.find((item) => `${item.s}:${item.a}` === key);
+    if (ayah) navigateTo(getAyahPage(ayah), ayah, Math.sign(getAyahPage(ayah) - page));
+  }
+
+  function searchLocation(rawValue) {
+    const value = toAsciiDigits(rawValue).trim();
+    const ayahMatch = value.match(/^(\d{1,3})\s*[:/]\s*(\d{1,3})$/);
+    if (ayahMatch) {
+      const hafsKey = `${ayahMatch[1]}:${ayahMatch[2]}`;
+      const ayah = edition === "madani-hafs"
+        ? getAyahForHafsKey(hafsKey)
+        : data.ayahs.find((item) =>
+          item.s === Number(ayahMatch[1]) && item.a === Number(ayahMatch[2])
+        );
+      if (!ayah) {
+        showStatus(`لم يُعثر على هذه السورة والآية في فهرس ${edition === "madani-hafs" ? "حفص" : "ورش"}.`, true);
+        return;
+      }
+      const targetPage = edition === "madani-hafs"
+        ? data.hafsVersePages[hafsKey]
+        : getAyahPage(ayah);
+      if (edition === "madani-hafs") selectedHafsKey = hafsKey;
+      selectedAyah = ayah;
+      navigateTo(targetPage, ayah, Math.sign(targetPage - page));
+      return;
+    }
+
+    const pageMatch = value.match(/^(?:p(?:age)?\s*)?(\d{1,3})$/i);
+    if (pageMatch) {
+      const target = Number(pageMatch[1]);
+      if (target < pageMinimum() || target > pageMaximum()) {
+        showStatus(`رقم الصفحة يجب أن يكون بين ${toArabicDigits(pageMinimum())} و${toArabicDigits(pageMaximum())}.`, true);
+        return;
+      }
+      navigateTo(target, null, Math.sign(target - page));
+      return;
+    }
+
+    const normalizedName = value.replace(/^سورة\s*/u, "").toLowerCase();
+    const surah = data.surahs.find((item) =>
+      item.name.toLowerCase() === normalizedName ||
+      item.english.toLowerCase() === normalizedName
+    );
+    if (surah) {
+      navigateTo(getSurahStartPage(surah), data.ayahs.find((ayah) => ayah.s === surah.n));
+      return;
+    }
+    showStatus("اكتب رقم صفحة أو رقم سورة وآية مثل ٢:٢٥٥.", true);
+  }
+
+  function changePage(delta) {
+    navigateTo(page + delta, null, delta);
+  }
+
+  function toggleBookmark() {
+    const bookmarks = loadBookmarks();
+    const existingIndex = bookmarks.findIndex((bookmark) =>
+      selectedAyah
+        ? edition === "madani-hafs" && selectedHafsKey
+          ? bookmark.hafs === selectedHafsKey
+          : bookmark.s === selectedAyah.s && bookmark.a === selectedAyah.a
+        : bookmark.page === page
+    );
+    if (existingIndex >= 0) {
+      bookmarks.splice(existingIndex, 1);
+      showStatus("أزيلت العلامة المرجعية.");
+    } else {
+      bookmarks.unshift({
+        page,
+        s: selectedAyah?.s || null,
+        a: selectedAyah?.a || null,
+        hafs: edition === "madani-hafs" ? selectedHafsKey : null,
+      });
+      showStatus("حُفظ الموضع في علاماتك المرجعية.");
+    }
+    saveBookmarks(bookmarks);
+    setBookmarkState();
+    if (listMode === "bookmarks") renderContents();
+  }
+
+  function audioUrl(surah, ayah) {
+    return `${AUDIO_BASE}${String(surah).padStart(3, "0")}${String(ayah).padStart(3, "0")}.mp3`;
+  }
+
+  function setRecitationProgress(progress) {
+    const percent = Math.round(Math.max(0, Math.min(1, progress || 0)) * 100);
+    elements.recitationProgressFill.style.width = `${percent}%`;
+    elements.recitationProgressBar.setAttribute("aria-valuenow", String(percent));
+  }
+
+  function clearRecitationTracker() {
+    activeRecitationAyah = null;
+    activeRecitationKey = null;
+    elements.recitationTracker.hidden = true;
+    elements.recitationNowPlaying.textContent = "";
+    setRecitationProgress(0);
+    renderHotspots();
+  }
+
+  function followCurrentRecitation() {
+    if (!activeRecitationAyah || !activeRecitationKey) return;
+    const targetPage = edition === "madani-hafs"
+      ? data.hafsVersePages[activeRecitationKey] || getAyahPage(activeRecitationAyah)
+      : getAyahPage(activeRecitationAyah);
+    const selectionChanged = selectedAyah?.i !== activeRecitationAyah.i ||
+      (edition === "madani-hafs" && selectedHafsKey !== activeRecitationKey);
+    selectedAyah = activeRecitationAyah;
+    selectedHafsKey = edition === "madani-hafs" ? activeRecitationKey : null;
+    if (targetPage !== page) {
+      navigateTo(targetPage, activeRecitationAyah, Math.sign(targetPage - page));
+    } else if (selectionChanged) {
+      updateSelectedAyah();
+    } else {
+      renderHotspots();
+    }
+  }
+
+  function updateRecitationTracker(ayah, key, progress, follow = true) {
+    const changed = activeRecitationKey !== key;
+    activeRecitationAyah = ayah;
+    activeRecitationKey = key;
+    elements.recitationTracker.hidden = false;
+    const reference = edition === "madani-hafs"
+      ? referenceForHafsKey(key)
+      : `${getSurah(ayah.s)?.name || "سورة"} · ${toArabicDigits(ayah.s)}:${toArabicDigits(ayah.a)}`;
+    elements.recitationNowPlaying.textContent = reference;
+    elements.recitationNowPlaying.setAttribute("aria-label", `انتقل إلى ${reference}`);
+    setRecitationProgress(progress);
+    if (changed) {
+      renderHotspots();
+      if (follow && elements.followRecitationToggle.checked) followCurrentRecitation();
+    }
+  }
+
+  function updateWholeSurahTracker() {
+    const audio = elements.audioPlayer;
+    const timingIndex = window.TafsirSpeech.findCurrentTimingIndex(
+      wholeSurahTimings,
+      audio.currentTime
+    );
+    if (timingIndex < 0) return;
+
+    const [verse, start] = wholeSurahTimings[timingIndex];
+    const key = `${wholeSurahNumber}:${verse}`;
+    const ayah = getAyahForHafsKey(key);
+    if (!ayah) {
+      audio.pause();
+      wholeSurahPlayback = false;
+      wholeSurahTimings = [];
+      clearRecitationTracker();
+      showStatus("تعذر مطابقة توقيت التلاوة مع آيات المصحف.", true);
+      return;
+    }
+
+    const end = wholeSurahTimings[timingIndex + 1]?.[1] ?? audio.duration;
+    const progress = Number.isFinite(end) && end > start
+      ? (audio.currentTime - start) / (end - start)
+      : 0;
+    updateRecitationTracker(ayah, key, progress);
+  }
+
+  function startAudioQueue(queue) {
+    stopTafsirSpeech(false);
+    if (recitationRequestController) recitationRequestController.abort();
+    recitationRequestController = null;
+    wholeSurahPlayback = false;
+    wholeSurahTimings = [];
+    wholeSurahNumber = null;
+    if (!queue.length) {
+      clearRecitationTracker();
+      showStatus("لا توجد آيات متاحة للتلاوة في هذا الموضع.", true);
+      return;
+    }
+    audioQueue = queue.flatMap((ayah) => {
+      const span = ayah.hafs;
+      const segments = [];
+      for (let number = span.start; number <= span.end; number += 1) {
+        segments.push({ ayah, surah: span.surah, number });
+      }
+      return segments;
+    });
+    audioQueueIndex = 0;
+    playCurrentAudioSegment();
+  }
+
+  function startHafsAudioQueue(keys) {
+    stopTafsirSpeech(false);
+    if (recitationRequestController) recitationRequestController.abort();
+    recitationRequestController = null;
+    wholeSurahPlayback = false;
+    wholeSurahTimings = [];
+    wholeSurahNumber = null;
+    const queue = keys.map((key) => {
+      const ayah = getAyahForHafsKey(key);
+      if (!ayah) return null;
+      const [surah, number] = key.split(":").map(Number);
+      return { ayah, surah, number, hafsKey: key };
+    }).filter(Boolean);
+    if (!queue.length) {
+      clearRecitationTracker();
+      showStatus("لا توجد آيات حفص متاحة للتلاوة في هذا الموضع.", true);
+      return;
+    }
+    audioQueue = queue;
+    audioQueueIndex = 0;
+    playCurrentAudioSegment();
+  }
+
+  function playSelectedRecitation() {
+    stopTafsirSpeech(false);
+    if (!selectedAyah) {
+      showStatus("حدد آية أو سورة قبل تشغيل التلاوة.", true);
+      return;
+    }
+    if (elements.reciterSelect.value !== "alkouchi-warsh") {
+      if (edition === "madani-hafs" && selectedHafsKey) {
+        startHafsAudioQueue([selectedHafsKey]);
+      } else {
+        startAudioQueue([selectedAyah]);
+      }
+      return;
+    }
+
+    const recitationSurah = edition === "madani-hafs" && selectedHafsKey
+      ? Number(selectedHafsKey.split(":")[0])
+      : selectedAyah.s;
+    void startAlKouchiSurah(recitationSurah);
+  }
+
+  async function startAlKouchiSurah(surah) {
+    if (recitationRequestController) recitationRequestController.abort();
+    const controller = new AbortController();
+    recitationRequestController = controller;
+    wholeSurahPlayback = false;
+    wholeSurahTimings = [];
+    wholeSurahNumber = null;
+    audioQueue = [];
+    elements.audioPlayer.pause();
+    elements.audioPlayer.currentTime = 0;
+    clearRecitationTracker();
+    showStatus("يجري التحقق من توقيت الآيات وتجهيز التلاوة…");
+
+    try {
+      const response = await fetch(`/api/alkouchi-timings?s=${surah}`, {
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تعذر التحقق من توقيتات القارئ.");
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(result.timings) || !result.timings.length) {
+        throw new Error("توقيتات آيات السورة غير متوفرة للقارئ المختار.");
+      }
+
+      wholeSurahTimings = result.timings;
+      wholeSurahNumber = surah;
+      wholeSurahPlayback = true;
+      const firstVerse = result.timings[0][0];
+      const firstKey = `${surah}:${firstVerse}`;
+      const firstAyah = getAyahForHafsKey(firstKey);
+      if (!firstAyah) throw new Error("تعذر مطابقة تسجيل القارئ مع آيات المصحف.");
+      updateRecitationTracker(firstAyah, firstKey, 0);
+
+      elements.audioPlayer.src = `/api/alkouchi-audio?s=${surah}`;
+      elements.audioPlayer.load();
+      await elements.audioPlayer.play();
+      if (controller.signal.aborted) return;
+      showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي؛ يتتبع المصحف الآية الحالية.`);
+    } catch (error) {
+      if (error.name === "AbortError" || controller.signal.aborted) return;
+      wholeSurahPlayback = false;
+      wholeSurahTimings = [];
+      wholeSurahNumber = null;
+      clearRecitationTracker();
+      console.error("Al-Kouchi tracked playback failed:", error);
+      showStatus(error.message || "تعذر تشغيل التلاوة مع تتبع الآيات.", true);
+    } finally {
+      if (recitationRequestController === controller) recitationRequestController = null;
+    }
+  }
+
+  function playCurrentAudioSegment() {
+    const segment = audioQueue[audioQueueIndex];
+    if (!segment) {
+      audioQueue = [];
+      setRecitationProgress(1);
+      showStatus("انتهت التلاوة.");
+      return;
+    }
+    const selectionChanged = selectedAyah?.i !== segment.ayah.i ||
+      (segment.hafsKey && selectedHafsKey !== segment.hafsKey);
+    if (segment.hafsKey) selectedHafsKey = segment.hafsKey;
+    if (selectionChanged) {
+      selectedAyah = segment.ayah;
+      updateSelectedAyah();
+    }
+    updateRecitationTracker(segment.ayah, `${segment.surah}:${segment.number}`, 0);
+    elements.audioPlayer.src = audioUrl(segment.surah, segment.number);
+    elements.audioPlayer.play()
+      .then(() => showStatus(`تُتلى ${referenceFor(segment.ayah)} برواية حفص.`))
+      .catch((error) => {
+        console.error("Audio playback failed:", error);
+        audioQueue = [];
+        showStatus("تعذر تشغيل التلاوة. تحقق من اتصال الإنترنت أو إعدادات الصوت.", true);
+      });
+  }
+
+  function stopAudio() {
+    stopTafsirSpeech(false);
+    if (recitationRequestController) recitationRequestController.abort();
+    recitationRequestController = null;
+    elements.audioPlayer.pause();
+    elements.audioPlayer.currentTime = 0;
+    audioQueue = [];
+    wholeSurahPlayback = false;
+    wholeSurahTimings = [];
+    wholeSurahNumber = null;
+    clearRecitationTracker();
+    showStatus("أُوقفت التلاوة والقراءة الصوتية.");
+    setSpeechControls(Boolean(loadedTafsir));
+  }
+
+  function setSpeechControls(enabled) {
+    elements.speakTafsirButton.disabled = !enabled || tafsirSpeechPreparing || tafsirSpeechActive;
+    elements.pauseSpeechButton.disabled = !tafsirSpeechActive || elements.audioPlayer.paused;
+    elements.resumeSpeechButton.disabled = !tafsirSpeechActive || !elements.audioPlayer.paused;
+    elements.stopSpeechButton.disabled = !tafsirSpeechActive && !tafsirSpeechPreparing;
+  }
+
+  function releaseTafsirSpeechObjectUrl() {
+    if (!tafsirSpeechObjectUrl) return;
+    if (elements.audioPlayer.src === tafsirSpeechObjectUrl) {
+      elements.audioPlayer.pause();
+      elements.audioPlayer.removeAttribute("src");
+    }
+    URL.revokeObjectURL(tafsirSpeechObjectUrl);
+    tafsirSpeechObjectUrl = null;
+  }
+
+  function stopTafsirSpeech(report = false) {
+    const wasActive = tafsirSpeechActive || tafsirSpeechPreparing;
+    tafsirSpeechSequence += 1;
+    if (tafsirSpeechRequestController) {
+      tafsirSpeechRequestController.abort();
+      tafsirSpeechRequestController = null;
+    }
+    if (wasActive) {
+      elements.audioPlayer.pause();
+      elements.audioPlayer.currentTime = 0;
+    }
+    releaseTafsirSpeechObjectUrl();
+    tafsirSpeechQueue = [];
+    tafsirSpeechIndex = 0;
+    tafsirSpeechActive = false;
+    tafsirSpeechPreparing = false;
+    activeTafsirSpeechSegment = null;
+    advancingTafsirSpeech = false;
+    setSpeechControls(Boolean(loadedTafsir));
+    if (report && wasActive) showStatus("أُوقفت القراءة الصوتية للتفسير.");
+  }
+
+  function waitForAudioMetadata(sequence, signal) {
+    const audio = elements.audioPlayer;
+    if (audio.readyState >= 1) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("انتهت مهلة تحميل التسجيل الصوتي."));
+      }, 20000);
+      const cleanup = () => {
+        clearTimeout(timeout);
+        audio.removeEventListener("loadedmetadata", onLoaded);
+        audio.removeEventListener("error", onError);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onLoaded = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = () => {
+        cleanup();
+        reject(new Error("تعذر تحميل التسجيل الصوتي للآية."));
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(new DOMException("تم إيقاف القراءة الصوتية.", "AbortError"));
+      };
+      audio.addEventListener("loadedmetadata", onLoaded, { once: true });
+      audio.addEventListener("error", onError, { once: true });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (sequence !== tafsirSpeechSequence) {
+        onAbort();
+      }
+    });
+  }
+
+  async function prepareTafsirSpeechSegments(segments, signal) {
+    const warshReader = elements.reciterSelect.value === "alkouchi-warsh";
+    if (!warshReader) {
+      return segments.map((segment) => {
+        if (segment.type !== "quran") return segment;
+        const [surah, verse] = segment.key.split(":").map(Number);
+        return { ...segment, audioUrl: audioUrl(surah, verse) };
+      });
+    }
+
+    const surahs = [...new Set(segments
+      .filter((segment) => segment.type === "quran")
+      .map((segment) => Number(segment.key.split(":")[0])))];
+    const timingsBySurah = new Map();
+    await Promise.all(surahs.map(async (surah) => {
+      const response = await fetch(`/api/alkouchi-timings?s=${surah}`, { signal });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تعذر التحقق من توقيت القارئ.");
+      timingsBySurah.set(surah, result);
+    }));
+
+    return segments.map((segment) => {
+      if (segment.type !== "quran") return segment;
+      const [surah, verse] = segment.key.split(":").map(Number);
+      const timingData = timingsBySurah.get(surah);
+      const timingIndex = timingData?.timings.findIndex((row) => row[0] === verse);
+      if (!timingData || timingIndex < 0) {
+        throw new Error("توقيت الآية غير متوفر للقارئ المختار؛ لم يُستخدم بديل صوتي.");
+      }
+      return {
+        ...segment,
+        audioUrl: `/api/alkouchi-audio?s=${surah}`,
+        startSeconds: timingData.timings[timingIndex][1],
+        endSeconds: timingData.timings[timingIndex + 1]?.[1] ?? null,
+      };
+    });
+  }
+
+  function failTafsirSpeech(error, sequence) {
+    if (sequence !== tafsirSpeechSequence || (!tafsirSpeechActive && !tafsirSpeechPreparing)) return;
+    stopTafsirSpeech(false);
+    console.error("Tafsir voice playback failed:", error);
+    showStatus(error.message || "تعذرت القراءة الصوتية للتفسير.", true);
+  }
+
+  function finishTafsirSpeech() {
+    releaseTafsirSpeechObjectUrl();
+    tafsirSpeechQueue = [];
+    tafsirSpeechIndex = 0;
+    tafsirSpeechActive = false;
+    tafsirSpeechPreparing = false;
+    activeTafsirSpeechSegment = null;
+    advancingTafsirSpeech = false;
+    setSpeechControls(Boolean(loadedTafsir));
+    showStatus("اكتملت القراءة الصوتية للتفسير.");
+  }
+
+  function advanceTafsirSpeech() {
+    if (!tafsirSpeechActive || advancingTafsirSpeech) return;
+    advancingTafsirSpeech = true;
+    activeTafsirSpeechSegment = null;
+    tafsirSpeechIndex += 1;
+    if (tafsirSpeechIndex >= tafsirSpeechQueue.length) {
+      finishTafsirSpeech();
+      return;
+    }
+    void playTafsirSpeechSegment(tafsirSpeechSequence);
+  }
+
+  async function playTafsirSpeechSegment(sequence) {
+    if (sequence !== tafsirSpeechSequence || !tafsirSpeechActive) return;
+    const segment = tafsirSpeechQueue[tafsirSpeechIndex];
+    if (!segment) {
+      finishTafsirSpeech();
+      return;
+    }
+    activeTafsirSpeechSegment = segment;
+    try {
+      let source;
+      if (segment.type === "text") {
+        const controller = new AbortController();
+        tafsirSpeechRequestController = controller;
+        const response = await fetch("/api/tafsir-speech", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: segment.text }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || "تعذر إنشاء الصوت العربي للتفسير.");
+        }
+        if (!response.headers.get("content-type")?.startsWith("audio/")) {
+          throw new Error("استجابة الصوت العربي غير صالحة.");
+        }
+        const blob = await response.blob();
+        if (!blob.size) throw new Error("لم يصل ملف صوت للتفسير.");
+        source = URL.createObjectURL(blob);
+        if (sequence !== tafsirSpeechSequence) {
+          URL.revokeObjectURL(source);
+          return;
+        }
+        const previousObjectUrl = tafsirSpeechObjectUrl;
+        tafsirSpeechObjectUrl = source;
+        elements.audioPlayer.src = source;
+        elements.audioPlayer.load();
+        if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+        tafsirSpeechRequestController = null;
+      } else {
+        source = segment.audioUrl;
+        const currentSource = elements.audioPlayer.currentSrc || elements.audioPlayer.src;
+        if (currentSource !== source) {
+          const previousObjectUrl = tafsirSpeechObjectUrl;
+          tafsirSpeechObjectUrl = null;
+          const controller = new AbortController();
+          tafsirSpeechRequestController = controller;
+          elements.audioPlayer.src = source;
+          elements.audioPlayer.load();
+          if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+          await waitForAudioMetadata(sequence, controller.signal);
+          tafsirSpeechRequestController = null;
+        }
+        if (segment.startSeconds !== undefined) {
+          elements.audioPlayer.currentTime = segment.startSeconds;
+        }
+      }
+      if (sequence !== tafsirSpeechSequence || !tafsirSpeechActive) return;
+      elements.audioPlayer.playbackRate = Number(elements.speechRate.value);
+      await elements.audioPlayer.play();
+      advancingTafsirSpeech = false;
+      setSpeechControls(Boolean(loadedTafsir));
+      if (segment.type === "quran") {
+        showStatus(`تُتلى الآية ${segment.key.replace(":", "، ")} بصوت القارئ المختار.`);
+      } else {
+        showStatus("يُقرأ نص التفسير بصوت عربي اصطناعي واضح.");
+      }
+    } catch (error) {
+      if (error.name === "AbortError" || sequence !== tafsirSpeechSequence) return;
+      failTafsirSpeech(error, sequence);
+    }
+  }
+
+  function showTafsirUnavailable() {
+    const message = document.createElement("p");
+    message.className = "tafsir-unavailable";
+    message.textContent = "التفسير غير متوفر في المصدر";
+    elements.tafsirResult.replaceChildren(message);
+    elements.tafsirResult.setAttribute("aria-busy", "false");
+  }
+
+  function canLoadRecordedTafsir() {
+    return Boolean(
+      loadedTafsir?.found &&
+      elements.sourceSelect.value === "ibn-kathir" &&
+      loadedTafsir.title === "تفسير ابن كثير"
+    );
+  }
+
+  function clearRecordedTafsirAudio(closeDialog = false) {
+    recordedTafsirRequestId += 1;
+    if (recordedTafsirRequestController) {
+      recordedTafsirRequestController.abort();
+      recordedTafsirRequestController = null;
+    }
+    recordedTafsirDetails = null;
+    elements.recordedTafsirAudio.pause();
+    elements.recordedTafsirAudio.removeAttribute("src");
+    elements.recordedTafsirAudio.load();
+    elements.recordedTafsirAudio.hidden = true;
+    elements.recordedTafsirSource.removeAttribute("href");
+    elements.recordedTafsirSource.hidden = true;
+    elements.recordedTafsirFileSource.removeAttribute("href");
+    elements.recordedTafsirFileSource.hidden = true;
+    elements.recordedTafsirAudioStatus.textContent =
+      "حمّل تفسيرًا من ابن كثير أولًا لتمكين البحث عن تسجيل مناسب.";
+    elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
+    if (closeDialog && elements.tafsirDialog.open) elements.tafsirDialog.close();
+  }
+
+  function openTafsirDialog() {
+    if (!loadedTafsir?.found) return;
+    elements.tafsirDialogTitle.textContent = selectedAyah
+      ? `تفسير ${referenceFor(selectedAyah)}`
+      : "تفسير الآية";
+    elements.tafsirDialogContent.replaceChildren(
+      ...Array.from(elements.tafsirResult.children, (node) => node.cloneNode(true))
+    );
+    elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
+    if (!canLoadRecordedTafsir()) {
+      elements.recordedTafsirAudioStatus.textContent =
+        "التسجيل الحقيقي المتاح هنا لتفسير ابن كثير فقط، ولا يُعرض لتفسير مصدر آخر.";
+    } else if (recordedTafsirDetails) {
+      elements.recordedTafsirAudioStatus.textContent = recordedTafsirDetails.status;
+    } else {
+      elements.recordedTafsirAudioStatus.textContent =
+        "ابحث عن تسجيل ابن كثير الذي يشمل الآية المختارة. تتوفر التسجيلات لبعض الآيات فقط.";
+    }
+    elements.tafsirDialog.showModal();
+  }
+
+  async function loadRecordedTafsirAudio() {
+    if (!canLoadRecordedTafsir() || !selectedAyah?.hafs) {
+      elements.recordedTafsirAudioStatus.textContent =
+        "التسجيل المسجل غير متاح لهذا المصدر أو لهذه الآية.";
+      return;
+    }
+
+    if (recordedTafsirDetails) {
+      try {
+        await elements.recordedTafsirAudio.play();
+        return;
+      } catch (error) {
+        if (error.name !== "NotAllowedError") {
+          console.error("Recorded tafsir playback failed:", error);
+          elements.recordedTafsirAudioStatus.textContent =
+            "تعذر تشغيل التسجيل. استخدم زر التشغيل في مشغل الصوت.";
+        }
+        return;
+      }
+    }
+
+    stopAudio();
+    const requestId = ++recordedTafsirRequestId;
+    const requestContext = getTafsirContextKey();
+    const controller = new AbortController();
+    recordedTafsirRequestController = controller;
+    elements.loadRecordedTafsirButton.disabled = true;
+    elements.recordedTafsirAudioStatus.textContent =
+      "يجري البحث عن تسجيل موثق يشمل الآية…";
+
+    try {
+      const params = new URLSearchParams({
+        s: String(selectedAyah.hafs.surah),
+        a: String(selectedAyah.hafs.start),
+        end: String(selectedAyah.hafs.end),
+      });
+      const response = await fetch(`/api/tafsir-audio?${params}`, {
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تعذر البحث عن تسجيل التفسير.");
+      if (requestId !== recordedTafsirRequestId ||
+          requestContext !== getTafsirContextKey()) return;
+      if (!result.found) {
+        elements.recordedTafsirAudioStatus.textContent =
+          "التسجيل غير متوفر في المصدر لهذه الآية؛ لم يُستخدم صوت بديل.";
+        return;
+      }
+
+      const audioUrl = new URL(result.audioUrl);
+      if (audioUrl.protocol !== "https:" || audioUrl.hostname !== "d1.islamhouse.com") {
+        throw new Error("رابط التسجيل الصوتي غير موثوق.");
+      }
+
+      const verseRange = `${toArabicDigits(result.start)}–${toArabicDigits(result.end)}`;
+      const status = `تسجيل بصوت ${result.author} · ${result.surahName}، الآيات ${verseRange}. يبدأ الملف من بداية هذا المقطع؛ لا تتوفر توقيتات داخلية لكل آية.`;
+      recordedTafsirDetails = { status };
+      elements.recordedTafsirAudio.src = audioUrl.href;
+      elements.recordedTafsirAudio.hidden = false;
+      elements.recordedTafsirAudio.load();
+      elements.recordedTafsirSource.href = result.itemUrl;
+      elements.recordedTafsirSource.textContent =
+        `المصدر: إسلام هاوس · ${result.itemTitle} · ${result.publisher} ↗`;
+      elements.recordedTafsirSource.hidden = false;
+      elements.recordedTafsirFileSource.href = audioUrl.href;
+      elements.recordedTafsirFileSource.hidden = false;
+      elements.recordedTafsirAudioStatus.textContent = status;
+
+      try {
+        await elements.recordedTafsirAudio.play();
+        showStatus(`بدأ تسجيل تفسير ابن كثير للآيات ${verseRange}.`);
+      } catch (error) {
+        if (error.name === "NotAllowedError") {
+          elements.recordedTafsirAudioStatus.textContent += " اضغط تشغيل في مشغل الصوت للبدء.";
+          return;
+        }
+        throw error;
+      }
+    } catch (error) {
+      if (error.name === "AbortError" || requestId !== recordedTafsirRequestId) return;
+      console.error("Recorded tafsir lookup failed:", error);
+      elements.recordedTafsirAudioStatus.textContent =
+        error.message || "تعذر الاتصال بمصدر تسجيل التفسير.";
+      showStatus(error.message || "تعذر الاتصال بمصدر تسجيل التفسير.", true);
+    } finally {
+      if (requestId === recordedTafsirRequestId) {
+        recordedTafsirRequestController = null;
+        elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
+      }
+    }
+  }
+
+  function displayTafsir(result) {
+    elements.tafsirResult.setAttribute("aria-busy", "false");
+    if (!result.found) {
+      loadedTafsir = null;
+      elements.openTafsirDialogButton.disabled = true;
+      elements.loadRecordedTafsirButton.disabled = true;
+      setSpeechControls(false);
+      showTafsirUnavailable();
+      return;
+    }
+
+    loadedTafsir = result;
+    const sourceBlock = document.createElement("div");
+    sourceBlock.className = "tafsir-sources";
+    const title = document.createElement("strong");
+    title.textContent = `${result.title} · ${result.author}`;
+    const citation = document.createElement("small");
+    citation.textContent = `المصدر: ${result.citation.label}`;
+    const link = document.createElement("a");
+    link.href = result.citation.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "افتح موضع التفسير في المكتبة الشاملة ↗";
+    sourceBlock.append(title, citation, link);
+
+    const text = document.createElement("div");
+    text.className = "tafsir-text";
+    text.textContent = result.text;
+    elements.tafsirResult.replaceChildren(sourceBlock, text);
+    elements.openTafsirDialogButton.disabled = false;
+    setSpeechControls(true);
+    showStatus(`عُثر على مصدر للتفسير: ${result.citation.label}.`);
+  }
+
+  async function loadTafsir() {
+    if (!selectedAyah) {
+      showStatus("حدد آية قبل طلب التفسير.", true);
+      return;
+    }
+    stopTafsirSpeech(false);
+    const requestId = ++tafsirRequestId;
+    const requestContext = getTafsirContextKey();
+    const requestController = new AbortController();
+    tafsirRequestController = requestController;
+    const selectedSurah = edition === "madani-hafs" && selectedHafsKey
+      ? Number(selectedHafsKey.split(":")[0])
+      : selectedAyah.s;
+    const selectedVerse = edition === "madani-hafs" && selectedHafsKey
+      ? Number(selectedHafsKey.split(":")[1])
+      : selectedAyah.a;
+    const selectedReference = referenceFor(selectedAyah);
+    const source = elements.sourceSelect.value;
+    updateTafsirButton(true);
+    setTafsirPrompt(`يجري البحث عن تفسير ${selectedReference} في المكتبة الشاملة…`, true);
+    elements.openTafsirDialogButton.disabled = true;
+    loadedTafsir = null;
+    clearRecordedTafsirAudio(true);
+    setSpeechControls(false);
+    try {
+      const params = new URLSearchParams({
+        s: String(selectedSurah),
+        a: String(selectedVerse),
+        source,
+      });
+      const response = await fetch(`/api/tafsir?${params}`, {
+        signal: requestController.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تعذر الوصول إلى مصدر التفسير.");
+      if (requestId !== tafsirRequestId || requestContext !== getTafsirContextKey()) return;
+      displayTafsir(result);
+    } catch (error) {
+      if (error.name === "AbortError" || requestId !== tafsirRequestId) return;
+      console.error("Tafsir request failed:", error);
+      elements.tafsirResult.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "tafsir-unavailable";
+      message.textContent = error.message || "تعذر الاتصال بمصدر التفسير.";
+      elements.tafsirResult.append(message);
+      elements.tafsirResult.setAttribute("aria-busy", "false");
+      elements.openTafsirDialogButton.disabled = true;
+      elements.loadRecordedTafsirButton.disabled = true;
+      showStatus(error.message || "تعذر الاتصال بمصدر التفسير.", true);
+    } finally {
+      if (requestId === tafsirRequestId) {
+        tafsirRequestController = null;
+        updateTafsirButton();
+      }
+    }
+  }
+
+  async function speakTafsir() {
+    if (!loadedTafsir || !window.TafsirSpeech) {
+      showStatus("ميزة القراءة الصوتية غير متاحة.", true);
+      return;
+    }
+    stopTafsirSpeech(false);
+    elements.audioPlayer.pause();
+    elements.audioPlayer.currentTime = 0;
+    audioQueue = [];
+    wholeSurahPlayback = false;
+    wholeSurahTimings = [];
+    wholeSurahNumber = null;
+    clearRecitationTracker();
+    const sequence = ++tafsirSpeechSequence;
+    const controller = new AbortController();
+    tafsirSpeechRequestController = controller;
+    tafsirSpeechPreparing = true;
+    setSpeechControls(Boolean(loadedTafsir));
+    showStatus("يجري تجهيز الصوت العربي وربط الآيات بتلاوة القارئ المختار…");
+    try {
+      const plan = window.TafsirSpeech.buildSpeechPlan(
+        loadedTafsir,
+        data,
+        selectedAyah,
+        selectedHafsKey
+      );
+      if (!plan.length) throw new Error("لا يوجد نص متاح للقراءة الصوتية.");
+      const queue = await prepareTafsirSpeechSegments(plan, controller.signal);
+      if (sequence !== tafsirSpeechSequence) return;
+      tafsirSpeechRequestController = null;
+      tafsirSpeechQueue = queue;
+      tafsirSpeechIndex = 0;
+      tafsirSpeechPreparing = false;
+      tafsirSpeechActive = true;
+      audioQueue = [];
+      wholeSurahPlayback = false;
+      setSpeechControls(Boolean(loadedTafsir));
+      await playTafsirSpeechSegment(sequence);
+    } catch (error) {
+      if (error.name === "AbortError" || sequence !== tafsirSpeechSequence) return;
+      failTafsirSpeech(error, sequence);
+    }
+  }
+
+  function changeReadingScale(delta) {
+    readingScale = Math.max(0.85, Math.min(1.6, readingScale + delta));
+    document.documentElement.style.setProperty("--reading-scale", String(readingScale));
+    setStoredItem(STORAGE.scale, String(readingScale));
+  }
+
+  function applyTheme() {
+    const isDark = getStoredItem(STORAGE.theme) === "dark";
+    document.body.classList.toggle("is-dark", isDark);
+    elements.themeButton.setAttribute("aria-pressed", String(isDark));
+    elements.themeButton.title = isDark ? "تفعيل الوضع النهاري" : "تفعيل الوضع الليلي";
+  }
+
+  function bindEvents() {
+    elements.searchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      searchLocation(elements.locationInput.value);
+    });
+    elements.surahSelect.addEventListener("change", () => {
+      const surah = getSurah(Number(elements.surahSelect.value));
+      if (surah) navigateTo(getSurahStartPage(surah), data.ayahs.find((ayah) => ayah.s === surah.n));
+    });
+    elements.juzSelect.addEventListener("change", () => {
+      if (elements.juzSelect.value) navigateTo(Number(elements.juzSelect.value));
+    });
+    elements.hizbSelect.addEventListener("change", () => {
+      if (elements.hizbSelect.value) navigateTo(Number(elements.hizbSelect.value));
+    });
+    elements.verseSelect.addEventListener("change", () => selectAyahByKey(elements.verseSelect.value));
+    elements.previousPageButton.addEventListener("click", () => changePage(-1));
+    elements.nextPageButton.addEventListener("click", () => changePage(1));
+    elements.pageInput.addEventListener("change", () => {
+      const target = Number(toAsciiDigits(elements.pageInput.value));
+      if (target < pageMinimum() || target > pageMaximum()) {
+        elements.pageInput.value = toArabicDigits(page);
+        showStatus(`رقم الصفحة يجب أن يكون بين ${toArabicDigits(pageMinimum())} و${toArabicDigits(pageMaximum())}.`, true);
+      } else {
+        navigateTo(target, null, Math.sign(target - page));
+      }
+    });
+    elements.bookmarkButton.addEventListener("click", toggleBookmark);
+    elements.resumeButton.addEventListener("click", () => {
+      const savedAyah = getSavedAyah();
+      const savedPage = Number(getStoredItem(STORAGE.page)) || pageMinimum();
+      const targetPage = edition === "madani-hafs" && selectedHafsKey && data.hafsVersePages[selectedHafsKey]
+        ? data.hafsVersePages[selectedHafsKey]
+        : savedAyah ? getAyahPage(savedAyah) : savedPage;
+      navigateTo(targetPage, savedAyah);
+    });
+    elements.playVerseButton.addEventListener("click", playSelectedRecitation);
+    elements.recitationNowPlaying.addEventListener("click", followCurrentRecitation);
+    elements.followRecitationToggle.addEventListener("change", () => {
+      if (elements.followRecitationToggle.checked) followCurrentRecitation();
+    });
+    elements.playPageButton.addEventListener("click", () => {
+      if (edition === "madani-hafs") {
+        startHafsAudioQueue((getPageData(page)?.verses || []).map(([surah, number]) => `${surah}:${number}`));
+      } else {
+        startAudioQueue(getPageAyahs(page));
+      }
+    });
+    elements.reciterSelect.addEventListener("change", () => {
+      stopAudio();
+      setStoredItem(STORAGE.reciter, elements.reciterSelect.value);
+      updateReciterControls();
+    });
+    elements.stopAudioButton.addEventListener("click", stopAudio);
+    elements.audioPlayer.addEventListener("play", () => {
+      renderHotspots();
+      if (tafsirSpeechActive) setSpeechControls(Boolean(loadedTafsir));
+    });
+    elements.audioPlayer.addEventListener("pause", () => {
+      renderHotspots();
+      if (tafsirSpeechActive) setSpeechControls(Boolean(loadedTafsir));
+    });
+    elements.audioPlayer.addEventListener("timeupdate", () => {
+      if (wholeSurahPlayback) {
+        updateWholeSurahTracker();
+      } else if (audioQueue.length && Number.isFinite(elements.audioPlayer.duration)) {
+        setRecitationProgress(elements.audioPlayer.currentTime / elements.audioPlayer.duration);
+      }
+      const segment = activeTafsirSpeechSegment;
+      if (!tafsirSpeechActive || segment?.type !== "quran" ||
+          segment.endSeconds === null || segment.endSeconds === undefined) return;
+      if (elements.audioPlayer.currentTime >= segment.endSeconds - 0.04) {
+        elements.audioPlayer.pause();
+        advanceTafsirSpeech();
+      }
+    });
+    elements.audioPlayer.addEventListener("ended", () => {
+      if (tafsirSpeechActive) {
+        advanceTafsirSpeech();
+        return;
+      }
+      if (wholeSurahPlayback) {
+        wholeSurahPlayback = false;
+        wholeSurahTimings = [];
+        wholeSurahNumber = null;
+        setRecitationProgress(1);
+        showStatus("انتهت تلاوة السورة.");
+        return;
+      }
+      audioQueueIndex += 1;
+      playCurrentAudioSegment();
+    });
+    elements.audioPlayer.addEventListener("error", () => {
+      if (tafsirSpeechActive) {
+        failTafsirSpeech(new Error("تعذر تحميل صوت التفسير أو تلاوة الآية."), tafsirSpeechSequence);
+        return;
+      }
+      if (wholeSurahPlayback) {
+        wholeSurahPlayback = false;
+        wholeSurahTimings = [];
+        wholeSurahNumber = null;
+        clearRecitationTracker();
+        showStatus("تعذر تحميل ملف تلاوة العيون الكوشي مع توقيتاته.", true);
+        return;
+      }
+      if (audioQueue.length) {
+        audioQueue = [];
+        clearRecitationTracker();
+        showStatus("تعذر تحميل ملف التلاوة من EveryAyah.", true);
+      }
+    });
+    elements.loadTafsirButton.addEventListener("click", loadTafsir);
+    elements.openTafsirDialogButton.addEventListener("click", openTafsirDialog);
+    elements.loadRecordedTafsirButton.addEventListener("click", loadRecordedTafsirAudio);
+    elements.tafsirDialog.addEventListener("click", (event) => {
+      if (event.target === elements.tafsirDialog) elements.tafsirDialog.close();
+    });
+    elements.tafsirDialog.addEventListener("close", () => {
+      elements.recordedTafsirAudio.pause();
+      if (recordedTafsirRequestController) {
+        recordedTafsirRequestController.abort();
+        recordedTafsirRequestController = null;
+        recordedTafsirRequestId += 1;
+        elements.recordedTafsirAudioStatus.textContent =
+          "أُوقف البحث عند إغلاق النافذة؛ افتحها وأعد المحاولة.";
+      }
+    });
+    elements.recordedTafsirAudio.addEventListener("error", () => {
+      if (!elements.recordedTafsirAudio.getAttribute("src")) return;
+      const message = "تعذر تحميل ملف تسجيل التفسير من المصدر الخارجي.";
+      elements.recordedTafsirAudioStatus.textContent = message;
+      showStatus(message, true);
+    });
+    elements.sourceSelect.addEventListener("change", () => {
+      selectedTafsirContext = getTafsirContextKey();
+      resetTafsirContext();
+      showStatus("تغير مصدر التفسير؛ اطلب التفسير مجددًا لعرضه من المصدر المختار.");
+    });
+    elements.speakTafsirButton.addEventListener("click", speakTafsir);
+    elements.pauseSpeechButton.addEventListener("click", () => elements.audioPlayer.pause());
+    elements.resumeSpeechButton.addEventListener("click", () => {
+      elements.audioPlayer.play().catch((error) => failTafsirSpeech(error, tafsirSpeechSequence));
+    });
+    elements.stopSpeechButton.addEventListener("click", () => stopTafsirSpeech(true));
+    elements.speechRate.addEventListener("change", () => {
+      if (tafsirSpeechActive) {
+        elements.audioPlayer.playbackRate = Number(elements.speechRate.value);
+      }
+    });
+    elements.fontDownButton.addEventListener("click", () => changeReadingScale(-0.1));
+    elements.fontUpButton.addEventListener("click", () => changeReadingScale(0.1));
+    elements.themeButton.addEventListener("click", () => {
+      const nextTheme = document.body.classList.contains("is-dark") ? "light" : "dark";
+      setStoredItem(STORAGE.theme, nextTheme);
+      applyTheme();
+    });
+    [elements.surahsTab, elements.juzTab, elements.bookmarksTab].forEach((tab) => {
+      tab.addEventListener("click", () => {
+        listMode = tab.dataset.list;
+        updateContentsTabs();
+      });
+    });
+    [elements.methodButton, elements.methodButtonBottom].forEach((button) => {
+      button.addEventListener("click", () => elements.methodDialog.showModal());
+    });
+    [elements.sourcesButton, elements.sourcesButtonBottom].forEach((button) => {
+      button.addEventListener("click", () => elements.sourcesDialog.showModal());
+    });
+    elements.readingOptionsButton.addEventListener("click", () => elements.settingsDialog.showModal());
+    elements.settingsDialog.addEventListener("click", (event) => {
+      if (event.target === elements.settingsDialog) elements.settingsDialog.close();
+    });
+    elements.numberStyleSelect.addEventListener("change", () => {
+      numberStyle = elements.numberStyleSelect.value;
+      setStoredItem(STORAGE.numberStyle, numberStyle);
+      applyNumberStyle();
+    });
+    elements.editionSelect.value = edition;
+    elements.editionSelect.addEventListener("change", () => {
+      const nextEdition = elements.editionSelect.value;
+      const currentAyah = selectedAyah;
+      const previousPage = page;
+      stopAudio();
+      edition = nextEdition;
+      setStoredItem(STORAGE.edition, edition);
+      selectedHafsKey = edition === "madani-hafs" && currentAyah
+        ? `${currentAyah.hafs.surah}:${currentAyah.hafs.start}`
+        : null;
+      initializeSelectors();
+      updateReciterControls();
+      const targetPage = currentAyah
+        ? getAyahPage(currentAyah)
+        : Math.max(pageMinimum(), Math.min(pageMaximum(), previousPage));
+      navigateTo(targetPage, currentAyah, Math.sign(targetPage - previousPage));
+    });
+    elements.methodDialog.addEventListener("click", (event) => {
+      if (event.target === elements.methodDialog) elements.methodDialog.close();
+    });
+    elements.sourcesDialog.addEventListener("click", (event) => {
+      if (event.target === elements.sourcesDialog) elements.sourcesDialog.close();
+    });
+    elements.pageImage.addEventListener("load", () => {
+      elements.pageLoading.classList.add("is-hidden");
+      renderHotspots();
+    });
+    elements.pageImage.addEventListener("error", () => {
+      elements.pageLoading.textContent = "تعذر تحميل صورة الصفحة.";
+      elements.pageLoading.classList.remove("is-hidden");
+      showStatus("تعذر تحميل صورة الصفحة من ملفات المشروع.", true);
+    });
+    window.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target instanceof HTMLElement &&
+          event.target.matches("input, select, textarea, button, [contenteditable='true']")) return;
+      if (event.key === "ArrowLeft") changePage(1);
+      if (event.key === "ArrowRight") changePage(-1);
+    });
+  }
+
+  async function initialize() {
+    try {
+      const readerStateResult = await loadSharedReaderState();
+      sharedState = readerStateResult.state;
+      const savedEdition = getStoredItem(STORAGE.edition);
+      edition = savedEdition === "madani-hafs" ? savedEdition : "maghribi-warsh";
+      const savedPage = Number(getStoredItem(STORAGE.page));
+      page = Number.isInteger(savedPage) ? savedPage : pageMinimum();
+      const savedScale = Number(getStoredItem(STORAGE.scale));
+      readingScale = Number.isFinite(savedScale) && savedScale >= 0.85 && savedScale <= 1.6
+        ? savedScale
+        : 1;
+      numberStyle = getStoredItem(STORAGE.numberStyle) === "western"
+        ? "western"
+        : "arabic-indic";
+
+      const response = await fetch("/data/quran.json");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      data = await response.json();
+      elements.editionSelect.value = edition;
+      const savedReciter = getStoredItem(STORAGE.reciter);
+      if (savedReciter === "alkouchi-warsh" || savedReciter === "alafasy-hafs") {
+        elements.reciterSelect.value = savedReciter;
+      }
+      initializeSelectors();
+      applyTheme();
+      applyNumberStyle();
+      updateReciterControls();
+      document.documentElement.style.setProperty("--reading-scale", String(readingScale));
+      setSpeechControls(false);
+      bindEvents();
+      const savedAyah = getSavedAyah();
+      const targetPage = savedAyah
+        ? edition === "madani-hafs" && selectedHafsKey && data.hafsVersePages[selectedHafsKey]
+          ? data.hafsVersePages[selectedHafsKey]
+          : getAyahPage(savedAyah)
+        : Math.max(pageMinimum(), Math.min(pageMaximum(), savedPage));
+      sharedStateReady = true;
+      initializeSelectors();
+      updateReciterControls();
+      navigateTo(targetPage, savedAyah);
+      if (readerStateResult.migrationWarning) {
+        showStatus(readerStateResult.migrationWarning, true);
+      }
+    } catch (error) {
+      console.error("Failed to initialize the Quran reader:", error);
+      elements.pageLoading.textContent = "تعذر تحميل بيانات المصحف من قاعدة البيانات. تحقق من اتصال الموقع وحاول مجددًا.";
+      showStatus(error.message || "تعذر تحميل بيانات الموقع.", true);
+    }
+  }
+
+  initialize();
+})();

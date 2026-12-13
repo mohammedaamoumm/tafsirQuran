@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10382d">
+    <meta name="description" content="اقرأ المصحف المغربي برواية ورش، واستمع للتلاوة، واطلب التفسير من المكتبة الشاملة.">
+    <title>تفسير القرآن | مصحف ورش</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/tafsir-speech.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#reader" aria-label="العودة إلى المصحف">
+        <span class="brand-mark" aria-hidden="true">ق</span>
+        <span>
+          <strong>تفسير القرآن</strong>
+          <small id="editionBrand">مصحف ورش عن نافع</small>
+        </span>
+      </a>
+      <nav class="top-actions" aria-label="القائمة الرئيسية">
+        <a class="nav-link" href="#reader">المصحف</a>
+        <button class="text-button" id="methodButton" type="button">منهج الموقع</button>
+        <button class="text-button sources-button" id="sourcesButton" type="button">مصادر الموقع</button>
+        <button class="text-button" id="readingOptionsButton" type="button">خيارات القراءة</button>
+        <button class="icon-button" id="themeButton" type="button" aria-label="تبديل الوضع الليلي" title="تبديل الوضع الليلي">
+          <span aria-hidden="true">◐</span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="pageTitle">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> قراءة بتأنٍّ ورجوع إلى المصدر</p>
+          <h1 id="pageTitle">بين يديك <span>كتاب الله</span></h1>
+          <p class="intro-copy">اختر طبعة المصحف وطريقة عرض الأرقام، واستمع للتلاوة، وراجع التفسير من مصدره.</p>
+        </div>
+        <div class="intro-stat" aria-label="معلومات المصحف">
+          <span class="stat-number" id="pageCount" data-number="638">638</span>
+          <span class="stat-label">صفحة</span>
+          <span class="stat-divider"></span>
+          <span class="stat-number" data-number="114">114</span>
+          <span class="stat-label">سورة</span>
+        </div>
+      </section>
+
+      <aside class="riwaya-warning" role="note">
+        <span class="warning-icon" aria-hidden="true">!</span>
+        <p id="riwayaWarning">المصحف المعروض بالطبعة المغربية برواية ورش، والتلاوة بصوت العفاسي برواية حفص.</p>
+      </aside>
+
+      <section class="reader" id="reader" aria-label="قارئ المصحف">
+        <div class="reader-toolbar">
+          <form class="search-form" id="searchForm" role="search">
+            <label class="sr-only" for="locationInput">ابحث برقم الصفحة أو السورة والآية</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="locationInput" type="search" placeholder="الصفحة ٤٣ أو ٢:٢٥٥" autocomplete="off">
+            <button type="submit">انتقال</button>
+          </form>
+          <div class="toolbar-selects">
+            <label class="sr-only" for="surahSelect">اختر سورة</label>
+            <select id="surahSelect" aria-label="اختر سورة">
+              <option value="">السور</option>
+            </select>
+            <label class="sr-only" for="juzSelect">اختر جزءًا</label>
+            <select id="juzSelect" aria-label="اختر جزءًا">
+              <option value="">الأجزاء</option>
+            </select>
+            <label class="sr-only" for="hizbSelect">اختر حزبًا</label>
+            <select id="hizbSelect" aria-label="اختر حزبًا">
+              <option value="">الأحزاب</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="reader-layout">
+          <aside class="contents-card" aria-label="فهرس المصحف">
+            <div class="contents-heading">
+              <div>
+                <p class="eyebrow">دليلك للقراءة</p>
+                <h2>الفهرس</h2>
+              </div>
+              <span class="contents-ornament" aria-hidden="true">۞</span>
+            </div>
+            <div class="contents-tabs" role="tablist" aria-label="خيارات الفهرس">
+              <button class="contents-tab is-active" id="surahsTab" type="button" role="tab" aria-selected="true" data-list="surahs">السور</button>
+              <button class="contents-tab" id="juzTab" type="button" role="tab" aria-selected="false" data-list="juz">الأجزاء</button>
+              <button class="contents-tab" id="bookmarksTab" type="button" role="tab" aria-selected="false" data-list="bookmarks">علاماتي</button>
+            </div>
+            <div class="contents-list" id="contentsList" role="tabpanel" aria-labelledby="surahsTab"></div>
+            <div class="last-read">
+              <span class="last-read-icon" aria-hidden="true">↗</span>
+              <span><small>آخر موضع قراءة</small><strong id="lastReadLabel">—</strong></span>
+              <button id="resumeButton" type="button" aria-label="استئناف القراءة" title="استئناف القراءة">←</button>
+            </div>
+          </aside>
+
+          <section class="mushaf-column" aria-label="صفحة المصحف">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow" id="pageSurahLabel">المصحف الشريف</p>
+                <h2 id="pageTitleLabel">الصفحة —</h2>
+              </div>
+              <button class="bookmark-button" id="bookmarkButton" type="button" aria-pressed="false">
+                <span aria-hidden="true">☆</span>
+                <span id="bookmarkLabel">أضف علامة</span>
+              </button>
+            </div>
+            <div class="book-stage">
+              <div class="book-shadow" aria-hidden="true"></div>
+              <div class="page-sheet" id="pageSheet">
+                <div class="page-content" id="pageContent">
+                  <img id="pageImage" src="" alt="صفحة المصحف المغربي برواية ورش" decoding="async">
+                  <div class="verse-hotspots" id="verseHotspots" aria-label="مواضع الآيات على الصفحة"></div>
+                  <div class="page-loading" id="pageLoading">جارٍ تحميل الصفحة…</div>
+                </div>
+              </div>
+              <div class="page-side page-side-right" aria-hidden="true"></div>
+              <div class="page-side page-side-left" aria-hidden="true"></div>
+            </div>
+            <p class="ayah-click-hint" id="ayahClickHint">اضغط على دائرة رقم الآية في الصفحة لاختيارها، ثم استمع إليها أو اعرض تفسيرها.</p>
+            <div class="page-controls">
+              <button class="page-arrow" id="nextPageButton" type="button" aria-label="الصفحة التالية">
+                <span>التالية</span><span class="page-arrow-icon" aria-hidden="true">←</span>
+              </button>
+              <div class="page-counter">
+                <label class="sr-only" for="pageInput">رقم الصفحة</label>
+                <input id="pageInput" type="text" inputmode="numeric" pattern="[0-9٠-٩۰-۹]*">
+                <span id="pageTotalLabel">من ٦٤٠</span>
+              </div>
+              <button class="page-arrow" id="previousPageButton" type="button" aria-label="الصفحة السابقة">
+                <span class="page-arrow-icon" aria-hidden="true">→</span><span>السابقة</span>
+              </button>
+            </div>
+            <p class="page-source">
+              <span class="page-source-line">مصدر الصورة: <a id="pageSourceLink" href="https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi" target="_blank" rel="noopener noreferrer"><span id="pageSourceLabel">مستودع صور ورش (غير رسمي)</span></a></span>
+              <span class="page-source-line" id="warshEditionReference" hidden>مرجع الطبعة: <a href="https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3" target="_blank" rel="noopener noreferrer">المصحف المحمدي الرسمي ↗</a></span>
+              <span class="page-source-line" id="pageArchiveReference" hidden>ملف رسمي مؤرشف: <a href="https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip" target="_blank" rel="noopener noreferrer">مصحف المدينة 1441هـ ↗</a></span>
+            </p>
+            <p class="page-edition-notice" id="pageEditionNotice" hidden>مواضع النقر على الآيات غير متاحة لهذه الطبعة؛ اختر الآية من قائمة آيات الصفحة.</p>
+          </section>
+
+          <aside class="detail-card" aria-label="تفاصيل الآية والتفسير">
+            <div class="detail-topline">
+              <span class="detail-icon" aria-hidden="true">۞</span>
+              <div>
+                <p class="eyebrow">الآية المختارة</p>
+                <h2 id="selectedReference">اختر آية من الصفحة</h2>
+              </div>
+            </div>
+            <div class="verse-selector">
+              <label for="verseSelect">اختر آية</label>
+              <select id="verseSelect" aria-label="اختر آية للتلاوة أو التفسير"></select>
+            </div>
+            <p class="ayah-action-hint" id="ayahActionHint">الاختيار نفسه يُستخدم للتلاوة والتفسير.</p>
+            <div class="recitation-card">
+              <div class="recitation-title">
+                <span class="play-disc" aria-hidden="true">♪</span>
+                <span><strong id="recitationName">تلاوة الآية</strong><small id="recitationDescription">مشاري راشد العفاسي · حفص</small></span>
+              </div>
+              <label class="reciter-select-label" for="reciterSelect">
+                القارئ
+                <select id="reciterSelect" aria-label="اختر قارئًا">
+                  <option value="alafasy-hafs">مشاري راشد العفاسي — حفص</option>
+                  <option value="alkouchi-warsh">العيون الكوشي — ورش</option>
+                </select>
+              </label>
+              <p class="reciter-note" id="reciterNote"></p>
+              <a class="reciter-source" id="reciterSource" href="https://goldenquran.org/reciters/91/" target="_blank" rel="noopener noreferrer" hidden>مصدر تسجيل وتوقيت العيون الكوشي ↗</a>
+              <div class="audio-controls">
+                <button class="primary-button" id="playVerseButton" type="button"><span aria-hidden="true">▶</span> استمع للآية</button>
+                <button class="secondary-button" id="playPageButton" type="button" title="تشغيل آيات الصفحة بالتتابع"><span aria-hidden="true">▤</span> الصفحة</button>
+                <button class="stop-button" id="stopAudioButton" type="button" aria-label="إيقاف التلاوة" title="إيقاف التلاوة">■</button>
+              </div>
+              <div class="recitation-tracker" id="recitationTracker" hidden>
+                <div class="recitation-tracker-heading">
+                  <span>الآية الجاري تلاوتها</span>
+                  <button id="recitationNowPlaying" type="button" aria-label="انتقل إلى موضع التلاوة"></button>
+                </div>
+                <div class="recitation-progress" id="recitationProgressBar" role="progressbar" aria-label="تقدم الآية" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <span id="recitationProgressFill"></span>
+                </div>
+                <label class="recitation-follow">
+                  <input id="followRecitationToggle" type="checkbox" checked>
+                  اتبع موضع التلاوة في المصحف
+                </label>
+              </div>
+            </div>
+            <div class="detail-divider"></div>
+            <div class="tafsir-heading">
+              <div>
+                <p class="eyebrow">من المكتبة الشاملة</p>
+                <h3>تفسير الآية المختارة</h3>
+              </div>
+              <span class="source-seal" aria-hidden="true">ش</span>
+            </div>
+            <label class="source-field-label" for="sourceSelect">مصدر التفسير</label>
+            <select class="source-select" id="sourceSelect">
+              <option value="ibn-kathir">تفسير ابن كثير — الأولوية</option>
+              <option value="tabari">تفسير الطبري</option>
+              <option value="saadi">تفسير السعدي</option>
+            </select>
+            <button class="tafsir-button" id="loadTafsirButton" type="button">
+              <span aria-hidden="true">⌕</span> اعرض تفسير الآية المحددة
+            </button>
+            <div class="tafsir-result" id="tafsirResult" aria-live="polite">
+              <div class="empty-tafsir">
+                <span aria-hidden="true">۞</span>
+                <p>اختر آية، ثم اطلب تفسيرها من الشاملة.</p>
+              </div>
+            </div>
+            <button class="tafsir-dialog-button" id="openTafsirDialogButton" type="button" disabled>
+              <span aria-hidden="true">⤢</span> افتح التفسير في نافذة
+            </button>
+            <div class="speech-controls">
+              <div class="speech-note" id="speechVoiceNote">صوت التفسير عربي اصطناعي واضح، والآيات المقتبسة تُتلى بصوت القارئ المختار.</div>
+              <a class="speech-source" id="tafsirRecitationSource" href="https://everyayah.com/data/Alafasy_128kbps/" target="_blank" rel="noopener noreferrer">مصدر تلاوة الآيات المقتبسة ↗</a>
+              <div class="speech-actions">
+                <button id="speakTafsirButton" type="button" disabled>▶ اقرأ النص بصوت اصطناعي</button>
+                <button id="pauseSpeechButton" type="button" disabled aria-label="إيقاف مؤقت">Ⅱ</button>
+                <button id="resumeSpeechButton" type="button" disabled aria-label="استئناف القراءة">↻</button>
+                <button id="stopSpeechButton" type="button" disabled aria-label="إيقاف الصوت">■</button>
+              </div>
+              <label class="speed-control" for="speechRate">
+                سرعة القراءة
+                <select id="speechRate" aria-label="سرعة قراءة التفسير">
+                  <option value="0.8">هادئة</option>
+                  <option value="1" selected>عادية</option>
+                  <option value="1.2">أسرع</option>
+                </select>
+              </label>
+            </div>
+            <div class="reading-scale">
+              <span>حجم النص</span>
+              <button id="fontDownButton" type="button" aria-label="تصغير النص">−</button>
+              <button id="fontUpButton" type="button" aria-label="تكبير النص">+</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+      <p class="live-status" id="liveStatus" role="status" aria-live="polite"></p>
+
+      <section class="method-strip">
+        <span class="method-mark" aria-hidden="true">۞</span>
+        <p><strong>القرآن والسنة بفهم السلف الصالح.</strong> نص التفسير مرتبط بمصدره، ولا يُعرض عند تعذر التحقق منه.</p>
+        <button id="methodButtonBottom" type="button">اقرأ منهج الموقع <span aria-hidden="true">←</span></button>
+        <button id="sourcesButtonBottom" type="button">اعرض مصادر الموقع <span aria-hidden="true">↗</span></button>
+      </section>
+    </main>
+
+    <dialog class="method-dialog tafsir-dialog" id="tafsirDialog" aria-labelledby="tafsirDialogTitle">
+      <form method="dialog">
+        <button class="dialog-close" aria-label="إغلاق" value="close">×</button>
+      </form>
+      <p class="eyebrow">نص موثق من المكتبة الشاملة</p>
+      <h2 id="tafsirDialogTitle">تفسير الآية</h2>
+      <div class="tafsir-dialog-content" id="tafsirDialogContent"></div>
+      <section class="recorded-tafsir" aria-labelledby="recordedTafsirTitle">
+        <p class="eyebrow">تسجيل صوتي حقيقي</p>
+        <h3 id="recordedTafsirTitle">تفسير ابن كثير — تسجيل إسلام هاوس</h3>
+        <p class="recorded-tafsir-note">يُختار التسجيل بحسب نطاق الآيات الموثق في عنوانه. يبدأ الملف من أوله؛ لا تتوفر توقيتات داخلية لمزامنة كل آية لحظيًا، وقد لا يتوفر تسجيل للآية المطلوبة.</p>
+        <button class="tafsir-button recorded-tafsir-button" id="loadRecordedTafsirButton" type="button" disabled>
+          ▶ ابحث عن التسجيل الموافق للآية
+        </button>
+        <p class="recorded-tafsir-status" id="recordedTafsirAudioStatus" role="status" aria-live="polite">حمّل تفسيرًا من ابن كثير أولًا لتمكين البحث عن تسجيل مناسب.</p>
+        <audio class="recorded-tafsir-audio" id="recordedTafsirAudio" controls preload="none" hidden></audio>
+        <a class="recorded-tafsir-source" id="recordedTafsirSource" target="_blank" rel="noopener noreferrer" hidden></a>
+        <a class="recorded-tafsir-source" id="recordedTafsirFileSource" target="_blank" rel="noopener noreferrer" hidden>افتح ملف MP3 المباشر ↗</a>
+      </section>
+    </dialog>
+
+    <dialog class="method-dialog" id="methodDialog" aria-labelledby="methodTitle">
+      <form method="dialog">
+        <button class="dialog-close" aria-label="إغلاق" value="close">×</button>
+      </form>
+      <p class="eyebrow">ضوابط القراءة والمصادر</p>
+      <h2 id="methodTitle">منهج الموقع</h2>
+      <div class="method-content">
+        <p>يعتمد الموقع في عرض المنهج على القرآن والسنة الصحيحة، بفهم الصحابة والتابعين ومن تبعهم بإحسان، مع الرجوع إلى كتب التفسير بالمأثور وعدم إنشاء تفسير من عنده.</p>
+        <p>مصادر التفسير المتاحة هي تفسير ابن كثير، ثم تفسير الطبري، ثم تفسير السعدي، عبر المكتبة الشاملة. يسبق نص التفسير بيان الكتاب والمؤلف، ويرتبط بصفحة المصدر مباشرة. إذا لم يُعثر على صفحة مطابقة، تظهر عبارة «التفسير غير متوفر في المصدر» ولا يُستبدل بها شرح مولّد.</p>
+        <p>تعرض صفحات المصحف كصورها الأصلية ولا يعاد تركيب النص من بيانات الآيات. يلزم التحقق من مصدر الصور وترخيصها قبل النشر العام.</p>
+        <p class="method-warning" id="methodRiwayaWarning">المصحف المعروض بالطبعة المغربية برواية ورش، والتلاوة بصوت العفاسي برواية حفص.</p>
+        <p>تتوفر تسجيلات حقيقية لبعض مقاطع تفسير ابن كثير من إسلام هاوس، ويختار الموقع المقطع الذي يذكر نطاق الآيات صراحة. يبدأ التسجيل من أول المقطع ولا تتوفر توقيتات داخلية لكل آية؛ لذلك لا يدّعي الموقع مزامنة لحظية غير موثقة. ويمكن قراءة نص التفسير بصوت عربي اصطناعي واضح لا يقلد قارئًا معروفًا. وكل آية مقتبسة تُشغّل من تسجيل القارئ المختار.</p>
+      </div>
+    </dialog>
+
+    <dialog class="method-dialog sources-dialog" id="sourcesDialog" aria-labelledby="sourcesTitle">
+      <form method="dialog">
+        <button class="dialog-close" aria-label="إغلاق" value="close">×</button>
+      </form>
+      <p class="eyebrow">شفافية وتوثيق</p>
+      <h2 id="sourcesTitle">مصادر الموقع</h2>
+      <p class="sources-intro">هذه قائمة بالمصادر الخارجية والبيانات المحلية المستخدمة. تظهر إحالة الصفحة الدقيقة للتفسير بجوار كل نتيجة عند توفرها.</p>
+      <div class="sources-content">
+        <section class="source-group">
+          <h3>صور المصحف</h3>
+          <ul>
+            <li>
+              <strong>الطبعة المغربية — ورش عن نافع</strong>
+              <p>صور الصفحات من مجلد <span dir="ltr">muhammadi</span> في مستودع عام، وليس مصدرًا رسميًا للمصحف.
+                <a href="https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi" target="_blank" rel="noopener noreferrer">فتح مستودع الصور ↗</a>
+                <span class="source-badge">مصدر غير رسمي</span>
+              </p>
+              <p>مرجع رسمي للتعريف بالمصحف المحمدي المغربي ورواية ورش، على المنصة الرقمية بإشراف وزارة الأوقاف والشؤون الإسلامية:
+                <a href="https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3" target="_blank" rel="noopener noreferrer">بيانات المصحف المحمدي برواية ورش ↗</a>
+                · <a href="https://almoshaf-almohammadi.ma/" target="_blank" rel="noopener noreferrer">المصحف المحمدي الرقمي ↗</a>
+              </p>
+              <p class="source-note">هذا مرجع للطبعة وليس مصدر ملفات الصور المحلية، ولا يثبت ترخيص إعادة نشرها. مصدر ملفات الصور في الموقع هو المستودع المذكور أعلاه.</p>
+            </li>
+            <li>
+              <strong>مصحف المدينة 1441هـ — حفص عن عاصم</strong>
+              <p>مرجع المجمع الرسمي، وملفات الصفحات المستخدمة نسخة مؤرشفة من رابط تنزيل تابع للنطاق الرسمي (التقاط ٢ أبريل ٢٠٢٥).
+                <a href="https://qurancomplex.gov.sa/mushaf-printing" target="_blank" rel="noopener noreferrer">صفحة مجمع الملك فهد ↗</a>
+                · <a href="https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip" target="_blank" rel="noopener noreferrer">ملف التنزيل المؤرشف ↗</a>
+              </p>
+              <p class="source-note">SHA-256 للملف المستخدم: <code dir="ltr">280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef</code>. بصمة صفحة المجمع الحالية مختلفة؛ لذلك لا ندّعي أن النسخة المؤرشفة تطابق الملف الحالي.</p>
+            </li>
+          </ul>
+        </section>
+
+        <section class="source-group">
+          <h3>نص القرآن والفهارس</h3>
+          <ul>
+            <li>
+              <strong>نص حفص وأسماء السور</strong>
+              <p>تُجلب بيانات النص وأسماء السور من واجهة Quran.com.
+                <a href="https://api.quran.com/api/v4/quran/verses/uthmani" target="_blank" rel="noopener noreferrer">نص الآيات بالرسم العثماني ↗</a>
+                · <a href="https://api.quran.com/api/v4/chapters?language=ar" target="_blank" rel="noopener noreferrer">بيانات السور العربية ↗</a>
+              </p>
+            </li>
+            <li>
+              <strong>بيانات الصفحات والأجزاء والأحزاب وربط الروايات</strong>
+              <p>حزمة <span dir="ltr">quran-meta</span> المفتوحة، المستخدمة في بيانات الفهرسة والمواضع.
+                <a href="https://github.com/quran-center/quran-meta" target="_blank" rel="noopener noreferrer">مستودع الحزمة ↗</a>
+                · <a href="https://github.com/quran-center/quran-meta#data-sources-and-verification" target="_blank" rel="noopener noreferrer">توثيق مصادرها والتحقق ↗</a>
+              </p>
+              <p class="source-note">يوثق المشروع مقارنته لبياناته بموارد منها مجمع الملك فهد، وTanzil، وAlQuran Cloud، وQuranpedia؛ وهذه إحالات تحقق موثقة لدى الحزمة وليست كلها طلبات مباشرة من هذا الموقع.</p>
+            </li>
+            <li>
+              <strong>بيانات نص ورش المحلية</strong>
+              <p class="source-note">ملف البيانات المحلي لا يتضمن توثيقًا للمصدر الأصلي للنص. يعرض الموقع صورة الصفحة بدل تركيب هذا النص على هيئة مصحف، وينبغي توثيق أصل بيانات ورش ومراجعتها قبل اعتمادها أو النشر العام.</p>
+            </li>
+          </ul>
+        </section>
+
+        <section class="source-group">
+          <h3>التلاوات</h3>
+          <ul>
+            <li>
+              <strong>مشاري راشد العفاسي — حفص عن عاصم</strong>
+              <p>ملفات صوتية آيةً آية من EveryAyah.
+                <a href="https://everyayah.com/data/Alafasy_128kbps/" target="_blank" rel="noopener noreferrer">مجلد التلاوة ↗</a>
+              </p>
+            </li>
+            <li>
+              <strong>العيون الكوشي — ورش عن نافع</strong>
+              <p>تسجيل السورة وتوقيتات بدايات الآيات من المصحف الذهبي. يتحقق الخادم من هوية التسجيل واكتمال التوقيتات قبل التشغيل، ثم يتتبع الموقع موضع التلاوة ويحدّث الصفحة عند الانتقال.
+                <a href="https://goldenquran.org/reciters/91/" target="_blank" rel="noopener noreferrer">صفحة القارئ والتسجيلات ↗</a>
+              </p>
+            </li>
+            <li>
+              <strong>تلاوة الآيات المقتبسة بصوت العيون الكوشي</strong>
+              <p>يستخدم الموقع تسجيل القارئ وتوقيت الآيات المنشورين في المصحف الذهبي حتى يقرأ المقطع القرآني المحدد فقط.
+                <a href="https://goldenquran.org/reciters/91/" target="_blank" rel="noopener noreferrer">صفحة القارئ والتسجيلات ↗</a>
+              </p>
+              <p class="source-note">يتحقق الخادم من هوية التسجيل واكتمال توقيتات السورة قبل إتاحة التشغيل؛ لا تُستخدم هذه البيانات مصدرًا لنص القرآن.</p>
+            </li>
+          </ul>
+          <p class="source-note">يظهر التنبيه داخل القارئ عند اختلاف رواية المصحف عن رواية القارئ المختار.</p>
+        </section>
+
+        <section class="source-group">
+          <h3>التفسير</h3>
+          <p>يجلب الخادم النص عند الطلب عبر <a href="https://mcp.shamela.ws" target="_blank" rel="noopener noreferrer">واجهة MCP للشاملة ↗</a>. لا يظهر التفسير إلا مع إحالة مباشرة إلى موضع المصدر؛ رابط الموضع الدقيق وبيانات الجزء والصفحة يظهران مع النتيجة.</p>
+          <ul>
+            <li><a href="https://shamela.ws/book/8473" target="_blank" rel="noopener noreferrer">تفسير القرآن العظيم — ابن كثير، تحقيق سامي السلامة ↗</a></li>
+            <li><a href="https://shamela.ws/book/7798" target="_blank" rel="noopener noreferrer">جامع البيان عن تأويل آي القرآن — الطبري، تحقيق عبد الله التركي ↗</a></li>
+            <li><a href="https://shamela.ws/book/42" target="_blank" rel="noopener noreferrer">تيسير الكريم الرحمن — عبد الرحمن السعدي ↗</a></li>
+            <li><a href="https://shamela.ws/" target="_blank" rel="noopener noreferrer">موقع المكتبة الشاملة ↗</a></li>
+          </ul>
+        </section>
+
+        <section class="source-group">
+          <h3>التفسير الصوتي والخط</h3>
+          <ul>
+            <li><strong>تسجيل حقيقي لبعض مقاطع تفسير ابن كثير:</strong> سلسلة صوتية يقرأها محمد علي محمد ثاني، منشورة في إسلام هاوس عن تفسير ابن كثير، مع نطاق الآيات وعنوان المقطع واسم الجهة الناشرة عند توفرها.
+              <a href="https://islamhouse.com/ar/audios/2828814/" target="_blank" rel="noopener noreferrer">صفحة السلسلة ومقاطعها ↗</a>
+              · <a href="https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub" target="_blank" rel="noopener noreferrer">واجهة المحتوى وشروط النشر والإحالة ↗</a>
+              <p class="source-note">تُستخدم المطابقة بنطاق الآيات المذكور في بيانات المقطع فقط. التغطية جزئية، ولا تتوفر علامات توقيت داخلية للمزامنة مع كل آية.</p>
+            </li>
+            <li><strong>قراءة نص التفسير بصوت اصطناعي:</strong> صوت <span dir="ltr">ar-SA-HamedNeural</span> عبر حزمة <span dir="ltr">msedge-tts</span>. يقتصر على الشرح وبيانات المصدر؛ آيات القرآن تُشغّل من تسجيل القارئ المختار.
+              <a href="https://www.npmjs.com/package/msedge-tts" target="_blank" rel="noopener noreferrer">توثيق الحزمة ومصدر الصوت ↗</a>
+            </li>
+            <li><strong>خط Amiri</strong> · <a href="https://fonts.google.com/specimen/Amiri" target="_blank" rel="noopener noreferrer">Google Fonts ↗</a></li>
+            <li><strong>خط IBM Plex Sans Arabic</strong> · <a href="https://fonts.google.com/specimen/IBM+Plex+Sans+Arabic" target="_blank" rel="noopener noreferrer">Google Fonts ↗</a></li>
+          </ul>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog class="method-dialog settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+      <form method="dialog">
+        <button class="dialog-close" aria-label="إغلاق" value="close">×</button>
+      </form>
+      <p class="eyebrow">تفضيلات القراءة</p>
+      <h2 id="settingsTitle">خيارات القراءة</h2>
+      <div class="settings-group">
+        <label for="editionSelect">طبعة المصحف</label>
+        <select id="editionSelect">
+          <option value="maghribi-warsh">المغربية — ورش عن نافع (المتاحة)</option>
+          <option value="madani-hafs">المدينة النبوية 1441هـ — حفص (النسخة الرسمية المؤرشفة)</option>
+        </select>
+        <p id="editionNote">صور طبعة المدينة الرسمية قيد التجهيز.</p>
+      </div>
+      <div class="settings-group">
+        <label for="numberStyleSelect">طريقة عرض الأرقام</label>
+        <select id="numberStyleSelect">
+          <option value="western">غربية: 0123456789</option>
+          <option value="arabic-indic">عربية شرقية: ٠١٢٣٤٥٦٧٨٩</option>
+        </select>
+      </div>
+    </dialog>
+
+    <footer class="site-footer">
+      <span>تفسير القرآن</span>
+      <span>قراءة موثقة، وتفسير من مصدره</span>
+    </footer>
+    <audio id="audioPlayer" preload="none"></audio>
+  </body>
+</html>

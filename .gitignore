@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+!.env.docker.example
+node_modules/
+_sources/
+_downloads/
+public/pages/
+public/pages-madani/

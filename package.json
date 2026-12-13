@@ -1,0 +1,22 @@
+{
+  "name": "tafsirquran",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "db:init": "node scripts/init-db.js",
+    "test:tafsir:live": "node scripts/check-tafsir-live.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0",
+    "msedge-tts": "^2.1.1",
+    "pg": "^8.23.1",
+    "quran-meta": "^7.1.0"
+  }
+}
