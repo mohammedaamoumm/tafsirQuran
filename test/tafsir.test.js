@@ -1,7 +1,13 @@
 const assert = require("node:assert/strict");
 const { afterEach, test } = require("node:test");
 const quran = require("../data/quran.json");
-const { findTafsir, normalizeArabic } = require("../server");
+const {
+  enhanceArabicForSpeech,
+  findRecordedTafsirSegment,
+  findTafsir,
+  normalizeArabic,
+  parseIslamHouseTafsirAudioItems,
+} = require("../server");
 
 const originalFetch = global.fetch;
 
@@ -126,4 +132,130 @@ test("does not return a result when no source page contains the verse", async ()
   const result = await findTafsir(ayah, "ibn-kathir");
 
   assert.deepEqual(result, { found: false });
+});
+
+function audioAttachment(description, url) {
+  return { extension_type: "MP3", description, url };
+}
+
+function tafsirAudioItem(id, title, attachments) {
+  return {
+    id,
+    title,
+    prepared_by: [{ kind: "source", title: "الرئاسة العامة لشؤون المسجد الحرام" }],
+    attachments,
+  };
+}
+
+const islamHouseAudioUrl = (name) =>
+  `https://d1.islamhouse.com/data/ar/ih_sounds/group/tafseer/${name}.mp3`;
+
+test("recorded tafsir catalog splits a file that names two surahs", () => {
+  const segments = parseIslamHouseTafsirAudioItems([
+    tafsirAudioItem(101, "تفسير ابن كثير [ 01 - 02 ] سورة الفاتحة والبقرة", [
+      audioAttachment(
+        "تفسير سورة الفاتحة، وتفسير سورة البقرة [ 01 ] الآيات [ 1 - 20 ]",
+        islamHouseAudioUrl("ar-001")
+      ),
+    ]),
+  ]);
+
+  const fatiha = segments.find((segment) => segment.surah === 1);
+  const baqarah = segments.find((segment) => segment.surah === 2);
+  assert.equal(fatiha.start, 1);
+  assert.equal(fatiha.end, 7);
+  assert.equal(baqarah.start, 1);
+  assert.equal(baqarah.end, 20);
+});
+
+test("recorded tafsir catalog reads open-ended, single-ayah and whole-surah files", () => {
+  const yasin = quran.surahs.find((surah) => surah.n === 36);
+  const inshiqaq = quran.surahs.find((surah) => surah.n === 84);
+  const segments = parseIslamHouseTafsirAudioItems([
+    tafsirAudioItem(102, "تفسير ابن كثير [ 36 ] سورة يس", [
+      audioAttachment(
+        "تفسير سورة يس [ 04 ] الآيات [ 68 إلى آخر السورة ]",
+        islamHouseAudioUrl("yasin-04")
+      ),
+    ]),
+    tafsirAudioItem(103, "تفسير ابن كثير [ 02 ] سورة البقرة", [
+      audioAttachment(
+        "تفسير سورة البقرة [ 06 ] الآية [ 228 ]",
+        islamHouseAudioUrl("baqarah-228")
+      ),
+    ]),
+    tafsirAudioItem(104, "تفسير ابن كثير [ 30 ] جزء عم", [
+      audioAttachment("تفسير سورة الانشقاق", islamHouseAudioUrl("inshiqaq")),
+      audioAttachment("تفسير سورتي الهمزة والفيل", islamHouseAudioUrl("humaza-fil")),
+    ]),
+  ]);
+
+  const yasinSegment = segments.find((segment) => segment.surah === 36);
+  assert.equal(yasinSegment.start, 68);
+  assert.equal(yasinSegment.end, yasin.ayahsHafs);
+
+  const baqarahSegment = segments.find((segment) => segment.surah === 2);
+  assert.equal(baqarahSegment.start, 228);
+  assert.equal(baqarahSegment.end, 228);
+
+  const inshiqaqSegment = segments.find((segment) => segment.surah === 84);
+  assert.equal(inshiqaqSegment.start, 1);
+  assert.equal(inshiqaqSegment.end, inshiqaq.ayahsHafs);
+
+  const humaza = quran.surahs.find((surah) => surah.n === 104);
+  const fil = quran.surahs.find((surah) => surah.n === 105);
+  const humazaSegment = segments.find((segment) => segment.surah === 104);
+  const filSegment = segments.find((segment) => segment.surah === 105);
+  assert.equal(humazaSegment.start, 1);
+  assert.equal(humazaSegment.end, humaza.ayahsHafs);
+  assert.equal(filSegment.start, 1);
+  assert.equal(filSegment.end, fil.ayahsHafs);
+});
+
+test("recorded tafsir catalog ignores other books and untrusted audio URLs", () => {
+  const segments = parseIslamHouseTafsirAudioItems([
+    tafsirAudioItem(105, "تفسير البغوي [ 01 ] سورة الفاتحة", [
+      audioAttachment("تفسير سورة الفاتحة", islamHouseAudioUrl("fatiha")),
+    ]),
+    tafsirAudioItem(106, "تفسير ابن كثير [ 01 ] سورة الفاتحة", [
+      audioAttachment("تفسير سورة الفاتحة", "https://example.com/fatiha.mp3"),
+    ]),
+  ]);
+
+  assert.deepEqual(segments, []);
+});
+
+test("recorded tafsir lookup prefers the smallest segment covering the ayah", () => {
+  const segments = [
+    { surah: 2, start: 1, end: 20 },
+    { surah: 2, start: 10, end: 12 },
+  ];
+
+  assert.equal(findRecordedTafsirSegment(segments, 2, 11).start, 10);
+  assert.equal(findRecordedTafsirSegment(segments, 2, 30), null);
+});
+
+test("speech enhancement keeps the plain text when diacritization fails", async () => {
+  const fallback = await enhanceArabicForSpeech("نص التفسير", async () => {
+    throw new Error("diacritizer offline");
+  });
+  assert.equal(fallback, "نص التفسير");
+
+  const enhanced = await enhanceArabicForSpeech("نص التفسير", async () => "نَصُّ التَّفْسِيرِ");
+  assert.equal(enhanced, "نَصُّ التَّفْسِيرِ");
+});
+
+test("speech enhancement can be switched off with TTS_DIACRITIZATION=off", async () => {
+  const original = process.env.TTS_DIACRITIZATION;
+  process.env.TTS_DIACRITIZATION = "off";
+  try {
+    const result = await enhanceArabicForSpeech("نص", async () => "نَصّ");
+    assert.equal(result, "نص");
+  } finally {
+    if (original === undefined) {
+      delete process.env.TTS_DIACRITIZATION;
+    } else {
+      process.env.TTS_DIACRITIZATION = original;
+    }
+  }
 });

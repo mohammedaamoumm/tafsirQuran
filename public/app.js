@@ -83,6 +83,9 @@
   let recordedTafsirRequestController = null;
   let recordedTafsirRequestId = 0;
   let recordedTafsirDetails = null;
+  let recordedTafsirLookupTimer = null;
+  let recordedTafsirSelectionKey = null;
+  let tafsirAutoLoadTimer = null;
   let readingScale = 1;
   let numberStyle = "arabic-indic";
 
@@ -755,12 +758,24 @@
     }
     loadedTafsir = null;
     elements.openTafsirDialogButton.disabled = true;
-    clearRecordedTafsirAudio(true);
+    if (elements.tafsirDialog.open) elements.tafsirDialog.close();
+    const selectionKey = recordedAyahKey();
+    if (selectionKey !== recordedTafsirSelectionKey) {
+      recordedTafsirSelectionKey = selectionKey;
+      resetRecordedTafsirAudio();
+      scheduleRecordedTafsirLookup();
+    }
     setSpeechControls(false);
     updateTafsirButton();
     setTafsirPrompt(selectedAyah
       ? `سيظهر هنا تفسير ${referenceFor(selectedAyah)} من المصدر المختار.`
       : "اختر آية، ثم اطلب تفسيرها من الشاملة.");
+    window.clearTimeout(tafsirAutoLoadTimer);
+    if (selectedAyah) {
+      tafsirAutoLoadTimer = window.setTimeout(() => {
+        if (selectedAyah) void loadTafsir();
+      }, 900);
+    }
   }
 
   function selectAyah(ayah) {
@@ -1385,15 +1400,24 @@
     elements.tafsirResult.setAttribute("aria-busy", "false");
   }
 
-  function canLoadRecordedTafsir() {
-    return Boolean(
-      loadedTafsir?.found &&
-      elements.sourceSelect.value === "ibn-kathir" &&
-      loadedTafsir.title === "تفسير ابن كثير"
-    );
+  function recordedAyahKey() {
+    if (!selectedAyah) return null;
+    return edition === "madani-hafs" && selectedHafsKey
+      ? `${edition}:${selectedHafsKey}`
+      : `${edition}:${selectedAyah.s}:${selectedAyah.a}`;
   }
 
-  function clearRecordedTafsirAudio(closeDialog = false) {
+  function canLoadRecordedTafsir() {
+    return Boolean(selectedAyah?.hafs);
+  }
+
+  function setRecordedTafsirButton(label, disabled = false) {
+    elements.loadRecordedTafsirButton.textContent = label;
+    elements.loadRecordedTafsirButton.disabled = disabled;
+  }
+
+  function resetRecordedTafsirAudio() {
+    window.clearTimeout(recordedTafsirLookupTimer);
     recordedTafsirRequestId += 1;
     if (recordedTafsirRequestController) {
       recordedTafsirRequestController.abort();
@@ -1408,10 +1432,18 @@
     elements.recordedTafsirSource.hidden = true;
     elements.recordedTafsirFileSource.removeAttribute("href");
     elements.recordedTafsirFileSource.hidden = true;
-    elements.recordedTafsirAudioStatus.textContent =
-      "حمّل تفسيرًا من ابن كثير أولًا لتمكين البحث عن تسجيل مناسب.";
-    elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
-    if (closeDialog && elements.tafsirDialog.open) elements.tafsirDialog.close();
+    setRecordedTafsirButton("▶ استمع لتسجيل ابن كثير", true);
+    elements.recordedTafsirAudioStatus.textContent = canLoadRecordedTafsir()
+      ? "يجري البحث عن تسجيل يغطي الآية المختارة…"
+      : "اختر آية ليُبحث عن تسجيل يغطيها.";
+  }
+
+  function scheduleRecordedTafsirLookup() {
+    window.clearTimeout(recordedTafsirLookupTimer);
+    if (!canLoadRecordedTafsir()) return;
+    recordedTafsirLookupTimer = window.setTimeout(() => {
+      void loadRecordedTafsirAudio({ autoPlay: false });
+    }, 350);
   }
 
   function openTafsirDialog() {
@@ -1422,27 +1454,19 @@
     elements.tafsirDialogContent.replaceChildren(
       ...Array.from(elements.tafsirResult.children, (node) => node.cloneNode(true))
     );
-    elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
-    if (!canLoadRecordedTafsir()) {
-      elements.recordedTafsirAudioStatus.textContent =
-        "التسجيل الحقيقي المتاح هنا لتفسير ابن كثير فقط، ولا يُعرض لتفسير مصدر آخر.";
-    } else if (recordedTafsirDetails) {
-      elements.recordedTafsirAudioStatus.textContent = recordedTafsirDetails.status;
-    } else {
-      elements.recordedTafsirAudioStatus.textContent =
-        "ابحث عن تسجيل ابن كثير الذي يشمل الآية المختارة. تتوفر التسجيلات لبعض الآيات فقط.";
-    }
     elements.tafsirDialog.showModal();
   }
 
-  async function loadRecordedTafsirAudio() {
+  async function loadRecordedTafsirAudio({ autoPlay = true } = {}) {
     if (!canLoadRecordedTafsir() || !selectedAyah?.hafs) {
       elements.recordedTafsirAudioStatus.textContent =
-        "التسجيل المسجل غير متاح لهذا المصدر أو لهذه الآية.";
+        "التسجيل المسجل غير متاح لهذه الآية.";
       return;
     }
 
     if (recordedTafsirDetails) {
+      if (!autoPlay) return;
+      stopAudio();
       try {
         await elements.recordedTafsirAudio.play();
         return;
@@ -1456,12 +1480,13 @@
       }
     }
 
-    stopAudio();
+    window.clearTimeout(recordedTafsirLookupTimer);
+    if (autoPlay) stopAudio();
     const requestId = ++recordedTafsirRequestId;
     const requestContext = getTafsirContextKey();
     const controller = new AbortController();
     recordedTafsirRequestController = controller;
-    elements.loadRecordedTafsirButton.disabled = true;
+    setRecordedTafsirButton("… جارٍ البحث", true);
     elements.recordedTafsirAudioStatus.textContent =
       "يجري البحث عن تسجيل موثق يشمل الآية…";
 
@@ -1481,6 +1506,7 @@
       if (!result.found) {
         elements.recordedTafsirAudioStatus.textContent =
           "التسجيل غير متوفر في المصدر لهذه الآية؛ لم يُستخدم صوت بديل.";
+        setRecordedTafsirButton("لا يوجد تسجيل لهذه الآية", true);
         return;
       }
 
@@ -1502,27 +1528,33 @@
       elements.recordedTafsirFileSource.href = audioUrl.href;
       elements.recordedTafsirFileSource.hidden = false;
       elements.recordedTafsirAudioStatus.textContent = status;
+      setRecordedTafsirButton("▶ استمع للتسجيل");
 
-      try {
-        await elements.recordedTafsirAudio.play();
-        showStatus(`بدأ تسجيل تفسير ابن كثير للآيات ${verseRange}.`);
-      } catch (error) {
-        if (error.name === "NotAllowedError") {
-          elements.recordedTafsirAudioStatus.textContent += " اضغط تشغيل في مشغل الصوت للبدء.";
-          return;
+      if (autoPlay) {
+        try {
+          await elements.recordedTafsirAudio.play();
+          showStatus(`بدأ تسجيل تفسير ابن كثير للآيات ${verseRange}.`);
+        } catch (error) {
+          if (error.name === "NotAllowedError") {
+            elements.recordedTafsirAudioStatus.textContent += " اضغط تشغيل في مشغل الصوت للبدء.";
+            return;
+          }
+          throw error;
         }
-        throw error;
       }
     } catch (error) {
       if (error.name === "AbortError" || requestId !== recordedTafsirRequestId) return;
       console.error("Recorded tafsir lookup failed:", error);
       elements.recordedTafsirAudioStatus.textContent =
         error.message || "تعذر الاتصال بمصدر تسجيل التفسير.";
+      setRecordedTafsirButton("أعد البحث عن التسجيل");
       showStatus(error.message || "تعذر الاتصال بمصدر تسجيل التفسير.", true);
     } finally {
       if (requestId === recordedTafsirRequestId) {
         recordedTafsirRequestController = null;
-        elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
+        if (!recordedTafsirDetails) {
+          elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
+        }
       }
     }
   }
@@ -1532,7 +1564,6 @@
     if (!result.found) {
       loadedTafsir = null;
       elements.openTafsirDialogButton.disabled = true;
-      elements.loadRecordedTafsirButton.disabled = true;
       setSpeechControls(false);
       showTafsirUnavailable();
       return;
@@ -1566,6 +1597,7 @@
       showStatus("حدد آية قبل طلب التفسير.", true);
       return;
     }
+    window.clearTimeout(tafsirAutoLoadTimer);
     stopTafsirSpeech(false);
     const requestId = ++tafsirRequestId;
     const requestContext = getTafsirContextKey();
@@ -1583,7 +1615,7 @@
     setTafsirPrompt(`يجري البحث عن تفسير ${selectedReference} في المكتبة الشاملة…`, true);
     elements.openTafsirDialogButton.disabled = true;
     loadedTafsir = null;
-    clearRecordedTafsirAudio(true);
+    if (elements.tafsirDialog.open) elements.tafsirDialog.close();
     setSpeechControls(false);
     try {
       const params = new URLSearchParams({
@@ -1608,7 +1640,6 @@
       elements.tafsirResult.append(message);
       elements.tafsirResult.setAttribute("aria-busy", "false");
       elements.openTafsirDialogButton.disabled = true;
-      elements.loadRecordedTafsirButton.disabled = true;
       showStatus(error.message || "تعذر الاتصال بمصدر التفسير.", true);
     } finally {
       if (requestId === tafsirRequestId) {
@@ -1790,19 +1821,14 @@
     });
     elements.loadTafsirButton.addEventListener("click", loadTafsir);
     elements.openTafsirDialogButton.addEventListener("click", openTafsirDialog);
-    elements.loadRecordedTafsirButton.addEventListener("click", loadRecordedTafsirAudio);
+    elements.loadRecordedTafsirButton.addEventListener("click", () => {
+      void loadRecordedTafsirAudio({ autoPlay: true });
+    });
+    elements.audioPlayer.addEventListener("play", () => {
+      elements.recordedTafsirAudio.pause();
+    });
     elements.tafsirDialog.addEventListener("click", (event) => {
       if (event.target === elements.tafsirDialog) elements.tafsirDialog.close();
-    });
-    elements.tafsirDialog.addEventListener("close", () => {
-      elements.recordedTafsirAudio.pause();
-      if (recordedTafsirRequestController) {
-        recordedTafsirRequestController.abort();
-        recordedTafsirRequestController = null;
-        recordedTafsirRequestId += 1;
-        elements.recordedTafsirAudioStatus.textContent =
-          "أُوقف البحث عند إغلاق النافذة؛ افتحها وأعد المحاولة.";
-      }
     });
     elements.recordedTafsirAudio.addEventListener("error", () => {
       if (!elements.recordedTafsirAudio.getAttribute("src")) return;

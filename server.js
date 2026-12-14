@@ -281,6 +281,22 @@ function isIslamHouseAudioUrl(value) {
   }
 }
 
+function matchSurahs(normalizedText, normalizedSurahs) {
+  return normalizedSurahs.filter((surah) =>
+    normalizedText.includes(surah.normalizedName)
+  );
+}
+
+function matchNamedSurahPair(normalizedText, normalizedSurahs) {
+  const pair = normalizedText.match(/سورتي\s+(\S+)\s+و(\S+)/);
+  if (!pair) return [];
+  const names = [normalizeArabic(pair[1]), normalizeArabic(pair[2])];
+  return normalizedSurahs.filter((surah) => {
+    const bareName = surah.normalizedName.replace(/^سورة\s+/, "");
+    return names.includes(bareName);
+  });
+}
+
 function parseIslamHouseTafsirAudioItems(items) {
   const tafsirTitle = normalizeArabic("تفسير ابن كثير");
   const normalizedSurahs = quran.surahs
@@ -298,43 +314,78 @@ function parseIslamHouseTafsirAudioItems(items) {
           !isIslamHouseAudioUrl(attachment.url)) continue;
 
       const description = String(attachment.description || "");
-      const range = description.match(
-        /[\[({]\s*([\d٠-٩۰-۹]+)\s*[-–—]\s*([\d٠-٩۰-۹]+)\s*[\])}]/
-      );
-      if (!range) continue;
-
       const normalizedDescription = normalizeArabic(description);
-      let matchingSurahs = normalizedSurahs.filter((surah) =>
-        normalizedDescription.includes(surah.normalizedName)
+      let descriptionSurahs = matchSurahs(
+        normalizedDescription.replace(/سورتي/g, "سورة"),
+        normalizedSurahs
       );
-      if (!matchingSurahs.length) {
-        const normalizedTitle = normalizeArabic(item.title || "");
-        matchingSurahs = normalizedSurahs.filter((surah) =>
-          normalizedTitle.includes(surah.normalizedName)
-        );
+      if (descriptionSurahs.length < 2) {
+        const pairSurahs = matchNamedSurahPair(normalizedDescription, normalizedSurahs);
+        if (pairSurahs.length > descriptionSurahs.length) descriptionSurahs = pairSurahs;
       }
-      if (matchingSurahs.length !== 1) continue;
+      let matchingSurahs = descriptionSurahs;
+      if (!matchingSurahs.length) {
+        const normalizedTitle = normalizeArabic(item.title || "").replace(/سورتي/g, "سورة");
+        matchingSurahs = matchSurahs(normalizedTitle, normalizedSurahs);
+      }
+      if (!matchingSurahs.length) continue;
 
-      const surah = matchingSurahs[0];
-      const start = parseArabicNumber(range[1]);
-      const end = parseArabicNumber(range[2]);
-      if (!Number.isInteger(start) || !Number.isInteger(end) ||
-          start < 1 || end < start || end > surah.ayahsHafs) continue;
+      // Descriptions look like "تفسير سورة البقرة [ 05 ] الآيات [ 106 - 110 ]",
+      // "الآيات [ 68 إلى آخر السورة ]" or "الآية [ 228 ]".
+      const range = description.match(
+        /[\[({]\s*([\d٠-٩۰-۹]+)\s*(?:[-–—]|إلى|الى)\s*([\d٠-٩۰-۹]+|آخر\s+السورة)\s*[\])}]/
+      );
+      const singleAyah = range ? null : description.match(
+        /الآي[ةه]\s*[\[({]\s*([\d٠-٩۰-۹]+)\s*[\])}]/
+      );
+
+      let start;
+      let end;
+      if (range) {
+        start = parseArabicNumber(range[1]);
+        end = /آخر\s+السورة/.test(range[2])
+          ? null
+          : parseArabicNumber(range[2]);
+      } else if (singleAyah) {
+        start = parseArabicNumber(singleAyah[1]);
+        end = start;
+      } else {
+        // A file that covers whole surahs and names them without ayah numbers,
+        // e.g. "تفسير سورة الانشقاق" or "تفسير سورتي الهمزة والفيل".
+        const wholeSurahs = descriptionSurahs.length
+          ? descriptionSurahs
+          : (matchingSurahs.length === 1 ? matchingSurahs : []);
+        if (!wholeSurahs.length) continue;
+        matchingSurahs = wholeSurahs;
+        start = 1;
+        end = null;
+      }
+      if (!Number.isInteger(start) || start < 1) continue;
+
+      // A multi-surah file with an ayah range is only attributed when it
+      // starts at the first ayah, so every named surah gets its part.
+      if (matchingSurahs.length > 1 && range && start !== 1) continue;
 
       const publisher = item.prepared_by?.find((person) => person.kind === "source");
-      segments.push({
-        itemId: item.id,
-        itemTitle: item.title,
-        itemUrl: `https://islamhouse.com/ar/audios/${item.id}/`,
-        author: "محمد علي محمد ثاني",
-        publisher: publisher?.title || "IslamHouse",
-        surah: surah.n,
-        surahName: surah.name,
-        start,
-        end,
-        description,
-        audioUrl: attachment.url,
-      });
+      for (const surah of matchingSurahs) {
+        const segmentEnd = end === null
+          ? surah.ayahsHafs
+          : Math.min(end, surah.ayahsHafs);
+        if (segmentEnd < start) continue;
+        segments.push({
+          itemId: item.id,
+          itemTitle: item.title,
+          itemUrl: `https://islamhouse.com/ar/audios/${item.id}/`,
+          author: "محمد علي محمد ثاني",
+          publisher: publisher?.title || "IslamHouse",
+          surah: surah.n,
+          surahName: surah.name,
+          start,
+          end: segmentEnd,
+          description,
+          audioUrl: attachment.url,
+        });
+      }
     }
   }
 
@@ -359,7 +410,7 @@ async function getIslamHouseTafsirAudioCatalog() {
   if (islamHouseTafsirAudioCatalogPending) return islamHouseTafsirAudioCatalogPending;
 
   islamHouseTafsirAudioCatalogPending = (async () => {
-    const cacheKey = "islamhouse:ibn-kathir-audio";
+    const cacheKey = "islamhouse:ibn-kathir-audio:v2";
     const persistedCatalog = await getPersistentCache(cacheKey, 6 * 60 * 60 * 1000);
     if (persistedCatalog) return persistedCatalog;
 
@@ -800,6 +851,51 @@ app.get("/api/tafsir-audio", async (request, response) => {
   }
 });
 
+const speechDiacritizationCache = new Map();
+const speechDiacritizationCacheLimit = 200;
+let arabicDiacritizerPromise = null;
+
+function loadArabicDiacritizer() {
+  if (!arabicDiacritizerPromise) {
+    arabicDiacritizerPromise = import("ichkil")
+      .then((module) => module.diacritize)
+      .catch((error) => {
+        arabicDiacritizerPromise = null;
+        throw error;
+      });
+  }
+  return arabicDiacritizerPromise;
+}
+
+async function enhanceArabicForSpeech(text, diacritize) {
+  if (process.env.TTS_DIACRITIZATION === "off") return text;
+  try {
+    return await diacritize(text);
+  } catch (error) {
+    console.error("Arabic diacritization failed; reading the plain text:", error.message);
+    return text;
+  }
+}
+
+async function diacritizeSpeechText(text) {
+  const cached = speechDiacritizationCache.get(text);
+  if (cached) return cached;
+
+  let diacritize;
+  try {
+    diacritize = await loadArabicDiacritizer();
+  } catch (error) {
+    console.error("Arabic diacritizer unavailable; reading the plain text:", error.message);
+    return text;
+  }
+  const enhanced = await enhanceArabicForSpeech(text, diacritize);
+  speechDiacritizationCache.set(text, enhanced);
+  if (speechDiacritizationCache.size > speechDiacritizationCacheLimit) {
+    speechDiacritizationCache.delete(speechDiacritizationCache.keys().next().value);
+  }
+  return enhanced;
+}
+
 app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, response) => {
   const text = request.body?.text;
   if (!isValidSpeechText(text)) {
@@ -809,19 +905,21 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
 
   let tts;
   try {
+    const spokenText = await diacritizeSpeechText(text.trim());
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     tts = new MsEdgeTTS({
       connectionTimeoutMs: 10000,
       synthesisTimeoutMs: 60000,
     });
     await tts.setMetadata(tafsirVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(text.trim()));
+    const { audioStream } = tts.toStream(escapeXml(spokenText));
     const audio = await collectSpeechAudio(audioStream);
     if (!audio.length) throw new Error("لم يُنتج مزود الصوت بيانات صوتية.");
     response.set({
       "Content-Type": "audio/mpeg",
       "Cache-Control": "no-store",
       "X-Tafsir-Voice": tafsirVoice,
+      "X-Tafsir-Diacritized": String(spokenText !== text.trim()),
     });
     response.send(audio);
   } catch (error) {
@@ -936,6 +1034,7 @@ if (require.main === module) {
 
 module.exports = {
   app,
+  enhanceArabicForSpeech,
   findTafsir,
   findRecordedTafsirSegment,
   isValidSpeechText,

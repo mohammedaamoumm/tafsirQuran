@@ -219,6 +219,18 @@
                 <p>اختر آية، ثم اطلب تفسيرها من الشاملة.</p>
               </div>
             </div>
+            <section class="recorded-tafsir" aria-labelledby="recordedTafsirTitle">
+              <p class="eyebrow">تسجيل صوتي حقيقي</p>
+              <h3 id="recordedTafsirTitle">تفسير ابن كثير — تسجيل إسلام هاوس</h3>
+              <p class="recorded-tafsir-note">يُبحث تلقائيًا عن التسجيل الذي يغطي الآية المختارة. يبدأ الملف من أوله؛ لا تتوفر توقيتات داخلية لمزامنة كل آية لحظيًا، وقد لا يتوفر تسجيل لبعض الآيات.</p>
+              <button class="tafsir-button recorded-tafsir-button" id="loadRecordedTafsirButton" type="button" disabled>
+                ▶ استمع لتسجيل ابن كثير
+              </button>
+              <p class="recorded-tafsir-status" id="recordedTafsirAudioStatus" role="status" aria-live="polite">اختر آية ليُبحث عن تسجيل يغطيها.</p>
+              <audio class="recorded-tafsir-audio" id="recordedTafsirAudio" controls preload="none" hidden></audio>
+              <a class="recorded-tafsir-source" id="recordedTafsirSource" target="_blank" rel="noopener noreferrer" hidden></a>
+              <a class="recorded-tafsir-source" id="recordedTafsirFileSource" target="_blank" rel="noopener noreferrer" hidden>افتح ملف MP3 المباشر ↗</a>
+            </section>
             <button class="tafsir-dialog-button" id="openTafsirDialogButton" type="button" disabled>
               <span aria-hidden="true">⤢</span> افتح التفسير في نافذة
             </button>
@@ -265,18 +277,6 @@
       <p class="eyebrow">نص موثق من المكتبة الشاملة</p>
       <h2 id="tafsirDialogTitle">تفسير الآية</h2>
       <div class="tafsir-dialog-content" id="tafsirDialogContent"></div>
-      <section class="recorded-tafsir" aria-labelledby="recordedTafsirTitle">
-        <p class="eyebrow">تسجيل صوتي حقيقي</p>
-        <h3 id="recordedTafsirTitle">تفسير ابن كثير — تسجيل إسلام هاوس</h3>
-        <p class="recorded-tafsir-note">يُختار التسجيل بحسب نطاق الآيات الموثق في عنوانه. يبدأ الملف من أوله؛ لا تتوفر توقيتات داخلية لمزامنة كل آية لحظيًا، وقد لا يتوفر تسجيل للآية المطلوبة.</p>
-        <button class="tafsir-button recorded-tafsir-button" id="loadRecordedTafsirButton" type="button" disabled>
-          ▶ ابحث عن التسجيل الموافق للآية
-        </button>
-        <p class="recorded-tafsir-status" id="recordedTafsirAudioStatus" role="status" aria-live="polite">حمّل تفسيرًا من ابن كثير أولًا لتمكين البحث عن تسجيل مناسب.</p>
-        <audio class="recorded-tafsir-audio" id="recordedTafsirAudio" controls preload="none" hidden></audio>
-        <a class="recorded-tafsir-source" id="recordedTafsirSource" target="_blank" rel="noopener noreferrer" hidden></a>
-        <a class="recorded-tafsir-source" id="recordedTafsirFileSource" target="_blank" rel="noopener noreferrer" hidden>افتح ملف MP3 المباشر ↗</a>
-      </section>
     </dialog>
 
     <dialog class="method-dialog" id="methodDialog" aria-labelledby="methodTitle">
