@@ -14,16 +14,18 @@ if ($LASTEXITCODE -ne 0) {
   throw "Docker Desktop is installed but not running. Start it, then run this script again."
 }
 
-if (Test-Path $envFile) {
+$envFileExists = Test-Path $envFile
+if ($envFileExists) {
   $envContents = Get-Content $envFile -Raw
 } else {
   $envContents = Get-Content $envTemplate -Raw
 }
 
 $passwordLine = [regex]::Match($envContents, "(?m)^POSTGRES_PASSWORD=(.*)$")
-$needsPassword = -not $passwordLine.Success -or
-  [string]::IsNullOrWhiteSpace($passwordLine.Groups[1].Value) -or
-  $passwordLine.Groups[1].Value -eq "replace-with-a-long-random-hex-password"
+$passwordValue = if ($passwordLine.Success) { $passwordLine.Groups[1].Value.Trim() } else { "" }
+$needsPassword = -not $envFileExists -or
+  [string]::IsNullOrWhiteSpace($passwordValue) -or
+  $passwordValue -eq "replace-with-a-long-random-hex-password"
 
 if ($needsPassword) {
   $randomBytes = New-Object byte[] 32
