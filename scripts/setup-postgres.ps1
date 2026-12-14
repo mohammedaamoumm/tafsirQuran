@@ -5,12 +5,32 @@ $composeFile = Join-Path $repositoryRoot "docker-compose.yml"
 $envFile = Join-Path $repositoryRoot ".env.docker"
 $envTemplate = Join-Path $repositoryRoot ".env.docker.example"
 
+# Windows PowerShell turns a native command's stderr into a terminating error
+# under "Stop", and Docker writes its progress there. Run Docker calls through
+# this helper and check the exit code instead.
+function Invoke-DockerCompose {
+  param([string[]]$ComposeArguments)
+  $previousErrorActionPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    & docker compose @ComposeArguments 2>&1 | ForEach-Object { Write-Host $_ }
+    $composeExitCode = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
+  return $composeExitCode
+}
+
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   throw "Docker CLI is missing. Install Docker Desktop, start it, then run this script again."
 }
 
-& docker info --format "{{.ServerVersion}}" > $null 2>&1
-if ($LASTEXITCODE -ne 0) {
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& docker info --format "{{.ServerVersion}}" 2>&1 | Out-Null
+$dockerInfoExitCode = $LASTEXITCODE
+$ErrorActionPreference = $previousErrorActionPreference
+if ($dockerInfoExitCode -ne 0) {
   throw "Docker Desktop is installed but not running. Start it, then run this script again."
 }
 
@@ -49,8 +69,8 @@ if ($needsPassword) {
   Write-Output "Generated a local PostgreSQL password in .env.docker."
 }
 
-& docker compose --env-file $envFile --file $composeFile up --build --detach
-if ($LASTEXITCODE -ne 0) {
+$composeExitCode = Invoke-DockerCompose @("--env-file", $envFile, "--file", $composeFile, "up", "--build", "--detach")
+if ($composeExitCode -ne 0) {
   throw "Docker Compose failed to start. Check Docker Desktop and the output above."
 }
 
@@ -76,7 +96,7 @@ do {
 } while ((Get-Date) -lt $deadline)
 
 if (-not $health) {
-  & docker compose --env-file $envFile --file $composeFile ps
+  $null = Invoke-DockerCompose @("--env-file", $envFile, "--file", $composeFile, "ps")
   throw "PostgreSQL did not become ready at $healthUri. $lastHealthError"
 }
 
