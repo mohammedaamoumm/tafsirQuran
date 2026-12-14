@@ -1552,9 +1552,6 @@
     } finally {
       if (requestId === recordedTafsirRequestId) {
         recordedTafsirRequestController = null;
-        if (!recordedTafsirDetails) {
-          elements.loadRecordedTafsirButton.disabled = !canLoadRecordedTafsir();
-        }
       }
     }
   }
