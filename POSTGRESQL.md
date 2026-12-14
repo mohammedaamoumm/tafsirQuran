@@ -8,26 +8,22 @@ Install or provision PostgreSQL, create a database named `tafsirquran`, and set 
 
 ### Docker Compose (recommended for local use)
 
-Install Docker Desktop, copy `.env.docker.example` to `.env.docker`, and replace `POSTGRES_PASSWORD` with a long random hexadecimal value. The compose file keeps PostgreSQL data in the persistent `postgres_data` volume and binds the app to `127.0.0.1:3001` by default, so it can run alongside an existing server on port 3000.
-
-PowerShell:
+Install and start Docker Desktop, then run this from PowerShell in the repository:
 
 ```powershell
-Copy-Item .env.docker.example .env.docker
-$env:POSTGRES_PASSWORD = (node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
-$dockerEnv = Get-Content .env.docker -Raw
-$dockerEnv.Replace('replace-with-a-long-random-hex-password', $env:POSTGRES_PASSWORD) | Set-Content .env.docker -Encoding ascii -NoNewline
-docker compose --env-file .env.docker up --build -d
-docker compose --env-file .env.docker ps
+.\scripts\setup-postgres.ps1
 ```
 
-Open `http://localhost:3001`. The app waits for PostgreSQL's health check, then creates the schema and seeds the catalog. Check app readiness at `/api/health`. To stop the containers while preserving database data, run:
+The script creates `.env.docker` with a random password if needed, starts the app and PostgreSQL, and waits for `/api/health` to confirm PostgreSQL is active and the Quran catalog has been seeded. The password file is ignored by Git. The app binds to `127.0.0.1:3001` by default, so it can run alongside an existing server on port 3000.
+
+To inspect or stop the services:
 
 ```powershell
+docker compose --env-file .env.docker ps
 docker compose --env-file .env.docker down
 ```
 
-The database volume is intentionally retained by `down`; do not use `down -v` unless you explicitly want to delete all PostgreSQL data.
+Open `http://localhost:3001`. The `postgres_data` volume survives `down`; do not use `down -v` unless you explicitly want to delete all PostgreSQL data.
 
 The `postgres` service is private to the Compose network; only the app port is published to the host. The password in `.env.docker` is ignored by Git.
 

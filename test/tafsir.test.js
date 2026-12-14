@@ -24,6 +24,36 @@ test("Arabic normalization preserves dagger alif for verse matching", () => {
   assert.equal(normalizeArabic("صِرَٰطَ"), "صراط");
 });
 
+test("matches Shamela text when Quran text contains tatweel", async () => {
+  const ayah = quran.ayahs.find((item) => item.s === 1 && item.a === 3);
+  global.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    const { name, arguments: args } = request.params;
+    if (name === "shamela_find_scoped") {
+      return shamelaResponse({
+        results: args.book_ids.includes(42) ? [{ page_id: 30 }] : [],
+      });
+    }
+
+    const page = args.pages[0];
+    return shamelaResponse({
+      sources: [{
+        book_id: page.book_id,
+        page_id: page.page_id,
+        text: "{مَالِكِ يَوْمِ الدِّينِ} المالك: هو من اتصف بصفة الملك.",
+        citation: {
+          markdown: "[تفسير السعدي (ص ٣٩)](https://shamela.ws/book/42/30)",
+        },
+      }],
+    });
+  };
+
+  const result = await findTafsir(ayah, "saadi");
+
+  assert.equal(result.found, true);
+  assert.equal(result.citation.url, "https://shamela.ws/book/42/30");
+});
+
 test("does not search Shamela with fewer than three words", async (t) => {
   const ayah = { hafsText: "الم" };
   let fetchCount = 0;

@@ -255,7 +255,7 @@ function normalizeArabic(value) {
     .replace(/\u0670/g, "\u0627")
     .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
     .normalize("NFKC")
-    .replace(/[\u064B-\u065F\u06D6-\u06ED]/g, "")
+    .replace(/[\u0640\u064B-\u065F\u06D6-\u06ED]/g, "")
     .replace(/\u0649/g, "\u064A")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")

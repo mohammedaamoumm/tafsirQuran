@@ -30,13 +30,13 @@ npm start
 
 يعرض الخادم رسالة واضحة عند استخدام النسخة المحلية؛ نقطة `/api/health` تُظهر `storage: "local"`.
 
-لتشغيل التطبيق وقاعدة البيانات محليًا عبر Docker Desktop، انسخ `.env.docker.example` إلى `.env.docker`، غيّر كلمة المرور، ثم نفّذ:
+لتشغيل التطبيق وقاعدة البيانات محليًا عبر Docker Desktop، ثبّت Docker Desktop وشغّله ثم نفّذ من PowerShell داخل المستودع:
 
 ```powershell
-docker compose --env-file .env.docker up --build -d
+.\scripts\setup-postgres.ps1
 ```
 
-يفتح إصدار Docker على [http://localhost:3001](http://localhost:3001) افتراضيًا، ويحتفظ ببيانات PostgreSQL في volume دائم. تفاصيل الإيقاف الآمن في [POSTGRESQL.md](./POSTGRESQL.md).
+يولّد السكربت كلمة مرور محلية في `.env.docker` عند الحاجة، ويشغّل PostgreSQL والتطبيق، وينتظر حتى تنجح نقطة الصحة المرتبطة بقاعدة البيانات. يفتح إصدار Docker على [http://localhost:3001](http://localhost:3001) افتراضيًا، ويحتفظ ببيانات PostgreSQL في volume دائم. تفاصيل الفحص والإيقاف الآمن في [POSTGRESQL.md](./POSTGRESQL.md).
 
 لتشغيل اختبارات التحقق من مطابقة نتيجة الشاملة للآية:
 
@@ -150,14 +150,22 @@ Open [http://localhost:3000](http://localhost:3000). The server creates the Post
 
 ### Run with Docker Compose
 
-Copy `.env.docker.example` to `.env.docker`, replace its placeholder with a long random hexadecimal password, then run:
+Install and start Docker Desktop, then run this from PowerShell in the repository:
 
 ```powershell
-docker compose --env-file .env.docker up --build -d
-docker compose --env-file .env.docker ps
+.\scripts\setup-postgres.ps1
 ```
 
-Open [http://localhost:3001](http://localhost:3001). PostgreSQL data is retained in the `postgres_data` volume. Use `docker compose --env-file .env.docker down` to stop the services without deleting that volume. Do not use `down -v` unless you intend to delete the database. The application health endpoint is `/api/health`.
+The script generates a local `.env.docker` password if needed, starts PostgreSQL and the app, and waits until the database-backed health check succeeds. Open [http://localhost:3001](http://localhost:3001). PostgreSQL data is retained in the `postgres_data` volume.
+
+To inspect or stop the services:
+
+```powershell
+docker compose --env-file .env.docker ps
+docker compose --env-file .env.docker down
+```
+
+Stopping the services does not delete the database volume. Do not use `down -v` unless you intend to delete the database. The application health endpoint is `/api/health`.
 
 ### Tests
 

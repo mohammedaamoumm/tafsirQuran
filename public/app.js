@@ -22,7 +22,8 @@
       "contentsList", "surahsTab", "juzTab", "bookmarksTab", "lastReadLabel",
       "resumeButton", "bookmarkButton", "bookmarkLabel", "pageSurahLabel",
       "pageTitleLabel", "pageSheet", "pageContent", "pageImage", "verseHotspots", "pageLoading",
-      "pageInput", "nextPageButton", "previousPageButton", "selectedReference",
+      "pageInput", "nextPageButton", "previousPageButton", "headerNextPageButton",
+      "headerPreviousPageButton", "selectedReference",
       "verseSelect", "ayahActionHint", "playVerseButton", "playPageButton", "stopAudioButton",
       "sourceSelect", "loadTafsirButton", "tafsirResult", "speakTafsirButton",
       "openTafsirDialogButton", "tafsirDialog", "tafsirDialogTitle", "tafsirDialogContent",
@@ -569,6 +570,8 @@
       : "تفسير القرآن | مصحف ورش";
     elements.previousPageButton.disabled = page <= pageMinimum();
     elements.nextPageButton.disabled = page >= pageMaximum();
+    elements.headerPreviousPageButton.disabled = page <= pageMinimum();
+    elements.headerNextPageButton.disabled = page >= pageMaximum();
     const editionName = edition === "madani-hafs" ? "مصحف المدينة برواية حفص" : "المصحف المغربي برواية ورش";
     elements.pageImage.alt = `صفحة ${toArabicDigits(page)} من ${editionName}`;
     const pageData = getPageData(page);
@@ -1690,6 +1693,8 @@
     elements.verseSelect.addEventListener("change", () => selectAyahByKey(elements.verseSelect.value));
     elements.previousPageButton.addEventListener("click", () => changePage(-1));
     elements.nextPageButton.addEventListener("click", () => changePage(1));
+    elements.headerPreviousPageButton.addEventListener("click", () => changePage(-1));
+    elements.headerNextPageButton.addEventListener("click", () => changePage(1));
     elements.pageInput.addEventListener("change", () => {
       const target = Number(toAsciiDigits(elements.pageInput.value));
       if (target < pageMinimum() || target > pageMaximum()) {

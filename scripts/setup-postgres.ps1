@@ -1,0 +1,82 @@
+$ErrorActionPreference = "Stop"
+
+$repositoryRoot = Split-Path -Parent $PSScriptRoot
+$composeFile = Join-Path $repositoryRoot "docker-compose.yml"
+$envFile = Join-Path $repositoryRoot ".env.docker"
+$envTemplate = Join-Path $repositoryRoot ".env.docker.example"
+
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  throw "Docker CLI is missing. Install Docker Desktop, start it, then run this script again."
+}
+
+& docker info --format "{{.ServerVersion}}" > $null 2>&1
+if ($LASTEXITCODE -ne 0) {
+  throw "Docker Desktop is installed but not running. Start it, then run this script again."
+}
+
+if (Test-Path $envFile) {
+  $envContents = Get-Content $envFile -Raw
+} else {
+  $envContents = Get-Content $envTemplate -Raw
+}
+
+$passwordLine = [regex]::Match($envContents, "(?m)^POSTGRES_PASSWORD=(.*)$")
+$needsPassword = -not $passwordLine.Success -or
+  [string]::IsNullOrWhiteSpace($passwordLine.Groups[1].Value) -or
+  $passwordLine.Groups[1].Value -eq "replace-with-a-long-random-hex-password"
+
+if ($needsPassword) {
+  $randomBytes = New-Object byte[] 32
+  $randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try {
+    $randomGenerator.GetBytes($randomBytes)
+  } finally {
+    $randomGenerator.Dispose()
+  }
+  $password = ([BitConverter]::ToString($randomBytes)).Replace("-", "").ToLowerInvariant()
+  if ($passwordLine.Success) {
+    $envContents = [regex]::Replace(
+      $envContents,
+      "(?m)^POSTGRES_PASSWORD=.*$",
+      "POSTGRES_PASSWORD=$password"
+    )
+  } else {
+    $envContents = $envContents.TrimEnd() + "`r`nPOSTGRES_PASSWORD=$password`r`n"
+  }
+  [System.IO.File]::WriteAllText($envFile, $envContents, [System.Text.Encoding]::ASCII)
+  Write-Output "Generated a local PostgreSQL password in .env.docker."
+}
+
+& docker compose --env-file $envFile --file $composeFile up --build --detach
+if ($LASTEXITCODE -ne 0) {
+  throw "Docker Compose failed to start. Check Docker Desktop and the output above."
+}
+
+$portMatch = [regex]::Match($envContents, "(?m)^PORT=(\d+)\s*$")
+$port = if ($portMatch.Success) { [int]$portMatch.Groups[1].Value } else { 3001 }
+$healthUri = "http://127.0.0.1:$port/api/health"
+$deadline = (Get-Date).AddMinutes(4)
+$health = $null
+$lastHealthError = "The API has not reported PostgreSQL storage yet."
+
+do {
+  try {
+    $currentHealth = Invoke-RestMethod -Uri $healthUri -TimeoutSec 4
+    if ($currentHealth.status -eq "ok" -and $currentHealth.storage -eq "postgresql") {
+      $health = $currentHealth
+      break
+    }
+    $lastHealthError = "The API reports storage mode '$($currentHealth.storage)'."
+  } catch {
+    $lastHealthError = $_.Exception.Message
+  }
+  Start-Sleep -Seconds 2
+} while ((Get-Date) -lt $deadline)
+
+if (-not $health) {
+  & docker compose --env-file $envFile --file $composeFile ps
+  throw "PostgreSQL did not become ready at $healthUri. $lastHealthError"
+}
+
+Write-Output "PostgreSQL is ready and the Quran catalog is seeded."
+Write-Output "Open http://localhost:$port"
