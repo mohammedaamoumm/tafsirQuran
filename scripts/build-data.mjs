@@ -201,3 +201,24 @@ console.log('2:255', ayahs.find(a => a.s === 2 && a.a === 255));
 console.log('juz starts', juzStarts.slice(0, 5));
 console.log('hizb starts', hizbStarts.slice(0, 3));
 console.log('file MB', (fs.statSync(path.join(OUT, 'quran.json')).size / 1024 / 1024).toFixed(2));
+
+// Simple (imla'i) Quran text, used only to match tafsir quotations and detect
+// unmarked verses in speech plans. Source: AlQuran Cloud "quran-simple" (Tanzil).
+const simpleCache = path.join(SRC, 'quran-simple.json');
+let simpleText;
+if (fs.existsSync(simpleCache)) {
+  simpleText = JSON.parse(fs.readFileSync(simpleCache, 'utf8'));
+} else {
+  const response = await fetch('https://api.alquran.cloud/v1/quran/quran-simple');
+  if (!response.ok) throw new Error('failed to fetch quran-simple text: ' + response.status);
+  const json = await response.json();
+  simpleText = {};
+  for (const surah of json.data.surahs) {
+    for (const ayah of surah.ayahs) {
+      simpleText[`${surah.number}:${ayah.numberInSurah}`] = ayah.text.replace(/^\uFEFF/, '').trim();
+    }
+  }
+  fs.writeFileSync(simpleCache, JSON.stringify(simpleText));
+}
+fs.writeFileSync(path.join(OUT, 'quran-simple.json'), JSON.stringify(simpleText));
+console.log('simple ayahs', Object.keys(simpleText).length);

@@ -9,6 +9,14 @@ const app = express();
 const port = Number(process.env.PORT) || 3000;
 const publicDir = path.join(__dirname, "public");
 const localQuran = JSON.parse(fs.readFileSync(path.join(__dirname, "data", "quran.json"), "utf8"));
+let quranSimple = {};
+try {
+  quranSimple = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "data", "quran-simple.json"), "utf8")
+  );
+} catch (error) {
+  console.warn("Simple Quran matching text unavailable:", error.message);
+}
 let quran = localQuran;
 let ayahsByKey = new Map(quran.ayahs.map((ayah) => [`${ayah.s}:${ayah.a}`, ayah]));
 let databaseReady = false;
@@ -51,6 +59,10 @@ app.use("/pages", express.static(path.join(publicDir, "pages"), {
 app.get("/data/quran.json", (_request, response) => {
   response.set("X-Quran-Storage", databaseReady ? "postgresql" : "local");
   response.json(quran);
+});
+app.get("/data/quran-simple.json", (_request, response) => {
+  response.set("Cache-Control", "public, max-age=86400");
+  response.json(quranSimple);
 });
 
 app.get("/api/health", async (_request, response) => {
@@ -251,11 +263,21 @@ async function savePersistentCache(cacheKey, payload) {
 }
 
 function normalizeArabic(value) {
-  return value
+  // Normalize before folding so an alif followed by a combining maddah is
+  // handled consistently with the forms already present in Shamela text.
+  return String(value || "")
+    .normalize("NFKC")
+    // In Uthmani script the long alif in صلاة/زكاة/حياة/ربا is drawn over a
+    // waw. Replace that combination with a plain alif, while leaving plural
+    // forms such as صلوات intact.
+    .replace(/\u0648\u0670(?=\u0629|\u0627|\u0653?\u0627)/g, "\u0627")
     .replace(/\u0670/g, "\u0627")
     .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627")
-    .normalize("NFKC")
     .replace(/[\u0640\u064B-\u065F\u06D6-\u06ED]/g, "")
+    // Uthmani often writes a standalone hamza before a carrier alif
+    // (e.g. وءامنوا), while modern imla'i text writes وآمنوا.
+    .replace(/\u0621(?=\p{L})/gu, "\u0627")
+    .replace(/اا/g, "\u0627")
     .replace(/\u0649/g, "\u064A")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
@@ -470,8 +492,13 @@ function parseToolResult(responseText) {
   if (!contentText) throw new Error("لم تُرجع الشاملة محتوى قابلًا للقراءة.");
 
   try {
-    return JSON.parse(contentText);
-  } catch {
+    const parsed = JSON.parse(contentText);
+    if (parsed?.ok === false) {
+      throw new Error(parsed.message || "تعذر طلب البيانات من الشاملة.");
+    }
+    return parsed;
+  } catch (error) {
+    if (error.message && !error.message.includes("JSON")) throw error;
     throw new Error("تعذر تحليل محتوى الشاملة.");
   }
 }
@@ -516,6 +543,19 @@ function getCitation(source) {
   return { label, url };
 }
 
+function getAyahMatchingText(ayah) {
+  if (!ayah?.hafs) return ayah?.hafsText || "";
+  const keys = [];
+  for (let verse = ayah.hafs.start; verse <= ayah.hafs.end; verse += 1) {
+    keys.push(`${ayah.hafs.surah}:${verse}`);
+  }
+  const simpleText = keys
+    .map((key) => quranSimple[key] || "")
+    .filter(Boolean)
+    .join(" ");
+  return simpleText || ayah.hafsText;
+}
+
 function getSearchVariants(verseText) {
   const words = normalizeArabic(verseText).split(" ").filter((word) => word.length > 1);
   const windowSize = 7;
@@ -548,6 +588,17 @@ function escapeXml(value) {
 function isValidSpeechText(value) {
   return typeof value === "string" && value.trim().length > 0 &&
     value.trim().length <= 700 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
+}
+
+function prepareArabicSpeechText(value) {
+  return String(value || "")
+    .replace(/\uFDFA/g, " صلى الله عليه وسلم ")
+    .replace(/\uFD40/g, " رحمه الله ")
+    .replace(/[\u06D6-\u06ED\u06DF\u06E0\u06E5\u06E6]/g, " ")
+    .replace(/[ۖۗۘۙۚۛۜ۞۩]/g, " ")
+    .replace(/\((?:\s*[\d٠-٩۰-۹]+\s*)\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function collectSpeechAudio(audioStream) {
@@ -716,7 +767,7 @@ async function findTafsir(ayah, preferredBook) {
     ...bookOrder.slice(startingIndex),
     ...bookOrder.slice(0, startingIndex),
   ];
-  const searchVariants = getSearchVariants(ayah.hafsText);
+  const searchVariants = getSearchVariants(getAyahMatchingText(ayah));
   if (!searchVariants.length) {
     return { found: false };
   }
@@ -905,7 +956,12 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
 
   let tts;
   try {
-    const spokenText = await diacritizeSpeechText(text.trim());
+    const speechText = prepareArabicSpeechText(text);
+    if (!isValidSpeechText(speechText)) {
+      response.status(400).json({ error: "نص القراءة الصوتية غير صحيح أو أطول من الحد المسموح." });
+      return;
+    }
+    const spokenText = await diacritizeSpeechText(speechText);
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     tts = new MsEdgeTTS({
       connectionTimeoutMs: 10000,
@@ -919,7 +975,7 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
       "Content-Type": "audio/mpeg",
       "Cache-Control": "no-store",
       "X-Tafsir-Voice": tafsirVoice,
-      "X-Tafsir-Diacritized": String(spokenText !== text.trim()),
+      "X-Tafsir-Diacritized": String(spokenText !== speechText),
     });
     response.send(audio);
   } catch (error) {

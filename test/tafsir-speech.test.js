@@ -53,16 +53,77 @@ test("resolves Arabic verse references and queues recorded Quran audio separatel
   assert.deepEqual(parseVerseReference("النساء: ٦٩-٧٠", quran), ["4:69", "4:70"]);
 });
 
-test("stops rather than synthesizing an unmatched or unmarked Quran verse", () => {
+test("stops on an unmatched quote and recites an unmarked Quran verse instead of synthesizing it", () => {
   const target = getHafsAyah(4, 69);
   assert.throws(
     () => buildSpeechPlan(tafsirWithText("﴿آية غير معروفة﴾"), quran, target, "4:69"),
     /تعذر ربط آية مقتبسة/
   );
-  assert.throws(
-    () => buildSpeechPlan(tafsirWithText(`نص غير محدد ${target.hafsText}`), quran, target, "4:69"),
-    /غير محدد بعلامة اقتباس/
+  const plan = buildSpeechPlan(
+    tafsirWithText(`نص غير محدد ${target.hafsText}`),
+    quran,
+    target,
+    "4:69"
   );
+  assert.deepEqual(
+    plan.filter((segment) => segment.type === "quran").map((segment) => segment.key),
+    ["4:69"]
+  );
+  assert.equal(
+    plan.filter((segment) => segment.type === "text")
+      .some((segment) => segment.text.includes(target.hafsText)),
+    false
+  );
+});
+
+test("handles parenthesized Quran quotes and Saadi word-number markers", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const target = getHafsAyah(4, 176);
+  const plan = buildSpeechPlan(
+    tafsirWithText(
+      `{١٧٦} {يستفتونك قل الله يفتيكم في الكلالة} (${target.hafsText}) {وَهُوَ} شرح.`
+    ),
+    quran,
+    target,
+    "4:176",
+    simpleQuran
+  );
+
+  assert.equal(plan.some((segment) => segment.type === "quran" && segment.key === "4:176"), true);
+  assert.equal(
+    plan.filter((segment) => segment.type === "text")
+      .some((segment) => segment.text.includes("١٧٦")),
+    false
+  );
+  assert.equal(
+    plan.filter((segment) => segment.type === "text")
+      .some((segment) => segment.text.includes("وَهُوَ")),
+    true
+  );
+});
+
+test("recites an unmarked verse written in simple orthography and drops word-number markers", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const target = getHafsAyah(4, 69);
+  const plan = buildSpeechPlan(
+    tafsirWithText(`{٦٩} شرح تمهيدي ثم ${simpleQuran["4:69"]} ثم {٧٠} شرح لاحق.`),
+    quran,
+    target,
+    "4:69",
+    simpleQuran
+  );
+
+  assert.deepEqual(
+    plan.filter((segment) => segment.type === "quran").map((segment) => segment.key),
+    ["4:69"]
+  );
+  const spoken = plan
+    .filter((segment) => segment.type === "text")
+    .map((segment) => segment.text)
+    .join(" ");
+  assert.equal(spoken.includes(simpleQuran["4:69"]), false);
+  assert.equal(spoken.includes("٦٩"), false);
+  assert.equal(spoken.includes("٧٠"), false);
 });
 
 test("does not trust a verse reference that disagrees with the quoted Quran text", () => {
@@ -252,6 +313,7 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
   const localHealthResponse = await fetch(`${baseUrl}/api/health`);
   const localReaderStateResponse = await fetch(`${baseUrl}/api/reader-state`);
   const localQuranCatalogResponse = await fetch(`${baseUrl}/data/quran.json`);
+  const simpleQuranCatalogResponse = await fetch(`${baseUrl}/data/quran-simple.json`);
   const invalidRangeAudioResponse = await fetch(`${baseUrl}/api/alkouchi-audio?s=1`, {
     headers: { range: "bytes=0-1,2-3" },
   });
@@ -268,6 +330,9 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
   const localCatalog = await localQuranCatalogResponse.json();
   assert.equal(localCatalog.meta.totalAyahs, quran.meta.totalAyahs);
   assert.equal(localQuranCatalogResponse.headers.get("x-quran-storage"), "local");
+  const simpleCatalog = await simpleQuranCatalogResponse.json();
+  assert.equal(simpleQuranCatalogResponse.status, 200);
+  assert.equal(Object.keys(simpleCatalog).length, 6236);
   assert.equal(invalidRangeAudioResponse.status, 416);
 });
 

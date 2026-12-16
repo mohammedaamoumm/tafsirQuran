@@ -47,6 +47,7 @@
   );
 
   let data;
+  let simpleQuran = null;
   let sharedState = Object.create(null);
   let sharedStateReady = false;
   let pendingStateUpdates = Object.create(null);
@@ -1646,6 +1647,19 @@
     }
   }
 
+  async function ensureSimpleQuran(signal) {
+    if (simpleQuran) return simpleQuran;
+    try {
+      const response = await fetch("/data/quran-simple.json", { signal });
+      if (!response.ok) return null;
+      simpleQuran = await response.json();
+      return simpleQuran;
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      return null;
+    }
+  }
+
   async function speakTafsir() {
     if (!loadedTafsir || !window.TafsirSpeech) {
       showStatus("ميزة القراءة الصوتية غير متاحة.", true);
@@ -1666,11 +1680,14 @@
     setSpeechControls(Boolean(loadedTafsir));
     showStatus("يجري تجهيز الصوت العربي وربط الآيات بتلاوة القارئ المختار…");
     try {
+      const simpleMap = await ensureSimpleQuran(controller.signal);
+      if (sequence !== tafsirSpeechSequence) return;
       const plan = window.TafsirSpeech.buildSpeechPlan(
         loadedTafsir,
         data,
         selectedAyah,
-        selectedHafsKey
+        selectedHafsKey,
+        simpleMap
       );
       if (!plan.length) throw new Error("لا يوجد نص متاح للقراءة الصوتية.");
       const queue = await prepareTafsirSpeechSegments(plan, controller.signal);
