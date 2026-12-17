@@ -32,6 +32,8 @@
 
 > [!IMPORTANT]
 > **صور صفحات المصحف غير مضمّنة في المستودع.** سبب ذلك أن حق إعادة نشر صور ورش المحلية لم يُوثّق بعد. عند استنساخ المشروع أضف صورًا تملك إذنًا باستخدامها إلى `public/pages/` (ورش) و`public/pages-madani/` (حفص). يعمل التطبيق في وضع القراءة المحلي دون PostgreSQL، لكنه يحتاج هذه الصور لعرض صفحات المصحف.
+>
+> **مرجع مصدر الصور:** صور ورش المحلية من [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) (مصدر غير رسمي، وإعادة نشره غير موثقة الترخيص)، ومرجع الطبعة [المصحف المحمدي الرسمي](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3). وصور مصحف المدينة ١٤٤١هـ من [مجمع الملك فهد](https://qurancomplex.gov.sa/mushaf-printing) عبر [الملف المؤرشف](https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip) ببصمة SHA-256: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`.
 
 ### المزايا
 
@@ -422,6 +424,8 @@ This is a development project, not a scholarly certification of Quran editions, 
 
 > [!IMPORTANT]
 > **Mushaf page scans are not included in this repository.** Redistribution permission for the local Warsh scans has not been verified. Add properly licensed images under `public/pages/` (Warsh) and `public/pages-madani/` (Hafs). The app still runs without PostgreSQL, but it needs those images to display the mushaf.
+>
+> **Image source reference:** Local Warsh scans come from [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) (unofficial source; redistribution permission is not documented), with the [Official Mohammadi Mushaf](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3) as the edition reference. Madani 1441 H scans come from [King Fahd Complex](https://qurancomplex.gov.sa/mushaf-printing) via the [archived official package](https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip), SHA-256: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`.
 
 ### Features
 
