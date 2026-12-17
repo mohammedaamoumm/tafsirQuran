@@ -63,7 +63,7 @@
 - عند عدم العثور على صفحة مصدر مطابقة تظهر رسالة **«التفسير غير متوفر في المصدر»**، ولا يُستبدل النص بتفسير مولّد.
 - إعادة المحاولة عند انشغال عمال بحث الشاملة، وإلغاء الطلبات القديمة عند تغيير الآية أو المصدر.
 - تشغيل تسجيلات حقيقية لبعض مقاطع **تفسير ابن كثير** من سلسلة إسلام هاوس، عندما يطابق وصف المقطع السورة ونطاق الآيات صراحةً. التغطية جزئية، والتشغيل يبدأ من بداية المقطع.
-- قراءة نص الشرح بصوت عربي اصطناعي واضح `ar-SA-HamedNeural` عبر `msedge-tts`، مع تشكيل تلقائي بواسطة `ichkil`.
+- قراءة نص الشرح بصوت عربي اصطناعي واضح `ar-SA-HamedNeural` عبر `msedge-tts`، مع تشكيل تلقائي بواسطة `ichkil` وتصحيحات نطق ثابتة للعبارات الشائعة مثل «يقول تعالى» و«قال تعالى» و«صلى الله عليه وسلم».
 - الآيات القرآنية داخل التفسير تُشغّل من **تسجيل القارئ المختار**، لا من الصوت الاصطناعي.
 - التعرف على الاقتباسات القرآنية بين `﴿...﴾` و`{...}` والأقواس، وكذلك الآيات المكتوبة دون علامة اقتباس، ومطابقتها مع نص مبسط من المصحف.
 - دعم الاقتباسات المتعددة والآيات ذات أرقام مدمجة مثل `(٢١)`، وتجاهل بسم الله عند فتح السورة حتى لا تُطابق خطأً مع الفاتحة.
@@ -215,7 +215,7 @@ docker compose --env-file .env.docker down
 
 - **العيون الكوشي**: يتحقق الخادم من أن التسجيل للقارئ رقم 91، وأن توقيتات السورة كاملة ومرتبة، ثم يمرر الصوت عبر مسار محلي يدعم `Range` لتشغيل الموضع المطلوب بسلاسة. يرفض النطاقات غير الصالحة، ولا يسمح بتمرير ملفات خارج سور القرآن.
 - **العفاسي**: يُطلب ملف الآية المقابلة من EveryAyah حسب موضع حفص؛ لا يُستخدم ملف آية أخرى عند تعذر المصدر.
-- **الصوت الاصطناعي**: يرفض الخادم النص الفارغ أو الذي يتكون من ترقيم أو أرقام فقط، ويعيد المحاولة مرتين عند فشل التوليد. التشكيل يعمل محليًا عبر `ichkil`، ويمكن تعطيله بـ `TTS_DIACRITIZATION=off`.
+- **الصوت الاصطناعي**: يرفض الخادم النص الفارغ أو الذي يتكون من ترقيم أو أرقام فقط، ويعيد المحاولة مرتين عند فشل التوليد. التشكيل يعمل محليًا عبر `ichkil`، ثم يطبّق الخادم تصحيحات نطق ثابتة للعبارات الشائعة مثل «يقول تعالى» و«الخطاب» مع مراعاة الأسماء مثل «عمر بن الخطاب». يمكن تعطيل التشكيل بـ `TTS_DIACRITIZATION=off`.
 - **الاقتباسات القرآنية**: إذا تعذر ربط اقتباس صريح بموضع موثوق، يتوقف الصوت. أما الاقتباس غير القرآني بين الأقواس، مثل حديث، فيُقرأ بالصوت الاصطناعي بدل إيقاف القراءة.
 - **تسجيلات ابن كثير**: لا تُعرض إلا إذا كانت بيانات إسلام هاوس تحمل رابط MP3 موثوقًا ونطاق آيات صريحًا يطابق الطلب. تُختار أصغر تغطية مناسبة، ويبدأ التشغيل من أول المقطع، ولا يُدَّعى وجود مزامنة داخلية غير موثقة.
 - **التحكم**: أزرار التلاوة منفصلة عن أزرار التفسير، وتسميات الإيقاف المؤقت والإيقاف صريحة. سرعة التفسير لا تغيّر سرعة تلاوة القرآن.
@@ -290,7 +290,7 @@ curl "http://localhost:3000/api/tafsir?s=2&a=255&source=ibn-kathir"
 | [المصحف الذهبي](https://goldenquran.org/reciters/91/) | تلاوة العيون الكوشي وتوقيتات الآيات | يتحقق الخادم من هوية التسجيل واكتمال التوقيتات. |
 | [إسلام هاوس](https://islamhouse.com/ar/audios/2828814/) | مقاطع تفسير ابن كثير المسجلة | تغطية جزئية، وتشغيل من بداية المقطع. |
 | [`msedge-tts`](https://www.npmjs.com/package/msedge-tts) | الصوت الاصطناعي `ar-SA-HamedNeural` | يُرسل نص الشرح فقط إلى خدمة الصوت. |
-| [`ichkil`](https://github.com/masry/ichkil) | التشكيل التلقائي قبل النطق | يعمل محليًا، ويمكن تعطيله. |
+| [`ichkil`](https://github.com/masry/ichkil) | التشكيل التلقائي قبل النطق | يعمل محليًا، مع قاموس نطق ثابت للعبارات الشائعة، ويمكن تعطيله. |
 | [Amiri](https://fonts.google.com/specimen/Amiri) و[IBM Plex Sans Arabic](https://fonts.google.com/specimen/IBM+Plex+Sans+Arabic) | خطوط الواجهة | تُحمّل من Google Fonts. |
 
 تفاصيل إضافية عن الصور والبيانات في قسم «مصادر الموقع» داخل الواجهة، وفي قسم «كيف يعمل الصوت؟» أعلاه.
@@ -321,6 +321,7 @@ npm test
 
 - فصل الآيات عن الشرح ومطابقة الاقتباسات والآيات غير المؤشرة.
 - معالجة الأرقام العربية، والاقتباسات المتعددة، والبسملة، والاقتباسات غير القرآنية بين الأقواس.
+- تصحيحات نطق العبارات الشائعة مثل «يقول تعالى» و«الخطاب»، مع الحفاظ على الأسماء مثل «عمر بن الخطاب».
 - تقسيم النص إلى أجزاء صوتية محدودة، ورفض المدخلات الفارغة أو التي تحتوي ترقيمًا فقط.
 - التحقق من هوية تسجيل العيون الكوشي واكتمال توقيتاته وتحديد الآية عند حدود التوقيت.
 - تمرير صوت العيون الكوشي كاستجابة `Range` من نفس النطاق.
@@ -451,7 +452,7 @@ This is a development project, not a scholarly certification of Quran editions, 
 - Shows **"Tafsir is not available at the source"** when no matching source page is found; it never replaces the result with generated commentary.
 - Retries when Shamela search workers are busy and cancels stale requests when the verse or source changes.
 - Plays selected real Ibn Kathir commentary recordings from IslamHouse when the item metadata explicitly matches the requested surah and verse range. Coverage is partial, and playback starts at the beginning of the clip.
-- Reads tafsir commentary aloud with `ar-SA-HamedNeural` through `msedge-tts`, with local Arabic diacritization via `ichkil`.
+- Reads tafsir commentary aloud with `ar-SA-HamedNeural` through `msedge-tts`, with local Arabic diacritization via `ichkil` and fixed pronunciation corrections for common phrases such as “yaqūlu taʿālā”, “qāla taʿālā”, and “ṣallā Allāhu ʿalayhi wa-sallam”.
 - Plays Quran quotations inside tafsir using the **selected reciter**, not synthetic speech.
 - Recognizes quotations in `﴿...﴾`, `{...}`, parentheses, and unmarked Quranic text, then matches them against a simplified Quran text.
 - Handles multi-verse quotations, embedded verse numbers such as `(٢١)`, and basmala-prefixed surah openings without falsely matching Al-Fatiha.
@@ -583,7 +584,7 @@ In PostgreSQL mode the state is shared by all visitors, and the first browser ca
 ### How audio works
 
 1. The server splits tafsir text into commentary and Quran quotations.
-2. Only commentary is sent to speech generation, after removing punctuation markers and verse numbers, then optionally diacritized locally.
+2. Only commentary is sent to speech generation, after removing punctuation markers and verse numbers, then optionally diacritized locally and normalized with fixed pronunciation corrections for common Islamic phrases.
 3. Quran quotations are matched against `data/quran-simple.json` and played using the selected reciter:
    - **Alafasy / Hafs**: one MP3 per verse from EveryAyah.
    - **Al-Koushi / Warsh**: a whole-surah recording from Golden Quran, seeking to the requested verse timing.
@@ -667,7 +668,7 @@ A successful tafsir response typically includes `found`, `title`, `author`, `tex
 | [Golden Quran](https://goldenquran.org/reciters/91/) | Al-Koushi Warsh recitation and timings | The server validates the recording identity and complete timings. |
 | [IslamHouse](https://islamhouse.com/ar/audios/2828814/) | Recorded Ibn Kathir clips | Partial coverage; playback starts at the beginning of the clip. |
 | [`msedge-tts`](https://www.npmjs.com/package/msedge-tts) | `ar-SA-HamedNeural` speech | Only commentary text is sent to the speech service. |
-| [`ichkil`](https://github.com/masry/ichkil) | Arabic diacritization before speech | Runs locally and can be disabled. |
+| [`ichkil`](https://github.com/masry/ichkil) | Arabic diacritization before speech | Runs locally with fixed pronunciation corrections for common phrases; can be disabled. |
 | [Amiri](https://fonts.google.com/specimen/Amiri) and [IBM Plex Sans Arabic](https://fonts.google.com/specimen/IBM+Plex+Sans+Arabic) | Interface fonts | Loaded from Google Fonts. |
 
 ### Tests
@@ -679,7 +680,7 @@ npm test
 
 `npm run check` validates the syntax of the core JavaScript files, then `npm test` runs the regression suite.
 
-The suite covers quotation separation and matching, unmarked Quranic text, Arabic numerals, multi-verse quotations, basmala handling, non-Quran brace quotes, speech chunking, punctuation-only input rejection, reciter identity and timing validation, byte-range audio proxying, reader-state validation, and invalid API input.
+The suite covers quotation separation and matching, unmarked Quranic text, Arabic numerals, multi-verse quotations, basmala handling, non-Quran brace quotes, speech chunking, punctuation-only input rejection, fixed Arabic pronunciation corrections, reciter identity and timing validation, byte-range audio proxying, reader-state validation, and invalid API input.
 
 The optional live Shamela check requires a running server and internet access:
 

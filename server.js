@@ -628,6 +628,101 @@ function prepareArabicSpeechText(value) {
     .trim();
 }
 
+const ARABIC_MARKS_PATTERN = /[\u064B-\u065F\u0670\u06D6-\u06ED]/gu;
+const ARABIC_WORD_PATTERN = /[\u0621-\u064A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]+/gu;
+const ARABIC_OPTIONAL_MARKS = "[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]*";
+const ARABIC_PROPER_NAME_PREFIXES = new Set(["بن", "ابن", "أبو", "أبي", "أبا"]);
+
+function escapeRegularExpression(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildArabicPhrasePattern(phrase) {
+  const words = phrase
+    .trim()
+    .split(/\s+/)
+    .map((word) =>
+      Array.from(word)
+        .map((letter) => `${escapeRegularExpression(letter)}${ARABIC_OPTIONAL_MARKS}`)
+        .join("")
+    );
+  return new RegExp(`${words.join("\\s+")}(?![\\u0621-\\u064A])`, "gu");
+}
+
+const ARABIC_PRONUNCIATION_PHRASES = [
+  ["صلى الله عليه وعلى آله وسلم", "صَلَّى اللَّهُ عَلَيْهِ وَعَلَى آلِهِ وَسَلَّمَ"],
+  ["صلى الله عليه وسلم", "صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ"],
+  ["عليه الصلاة والسلام", "عَلَيْهِ الصَّلَاةُ وَالسَّلَامُ"],
+  ["يقول الله تعالى", "يَقُولُ اللَّهُ تَعَالَى"],
+  ["قال الله تعالى", "قَالَ اللَّهُ تَعَالَى"],
+  ["يقول تعالى", "يَقُولُ تَعَالَى"],
+  ["قال تعالى", "قَالَ تَعَالَى"],
+  ["سبحانه وتعالى", "سُبْحَانَهُ وَتَعَالَى"],
+  ["تبارك وتعالى", "تَبَارَكَ وَتَعَالَى"],
+  ["عز وجل", "عَزَّ وَجَلَّ"],
+  ["جل جلاله", "جَلَّ جَلَالُهُ"],
+  ["رضي الله عنه", "رَضِيَ اللَّهُ عَنْهُ"],
+  ["رضي الله عنها", "رَضِيَ اللَّهُ عَنْهَا"],
+  ["رضي الله عنهم", "رَضِيَ اللَّهُ عَنْهُمْ"],
+  ["رحمه الله", "رَحِمَهُ اللَّهُ"],
+  ["رحمهم الله", "رَحِمَهُمُ اللَّهُ"],
+  ["عليه السلام", "عَلَيْهِ السَّلَامُ"],
+  ["لا إله إلا الله", "لَا إِلَهَ إِلَّا اللَّهُ"],
+  ["بسم الله الرحمن الرحيم", "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"],
+  ["الحمد لله", "الْحَمْدُ لِلَّهِ"],
+  ["سبحان الله", "سُبْحَانَ اللَّهِ"],
+  ["الله أكبر", "اللَّهُ أَكْبَرُ"],
+  ["لا حول ولا قوة إلا بالله", "لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ"],
+  ["إنا لله وإنا إليه راجعون", "إِنَّا لِلَّهِ وَإِنَّا إِلَيْهِ رَاجِعُونَ"],
+  ["هذا الخطاب", "هَذَا الْخِطَابُ"],
+  ["يا أيها", "يَا أَيُّهَا"],
+  ["اللهم", "اللَّهُمَّ"],
+  ["تعالى", "تَعَالَى"],
+]
+  .map(([plain, vocalized]) => ({
+    plain,
+    vocalized,
+    pattern: buildArabicPhrasePattern(plain),
+  }))
+  .sort((first, second) => second.plain.length - first.plain.length);
+
+function stripArabicMarks(value) {
+  return String(value || "").replace(ARABIC_MARKS_PATTERN, "").replace(/\u0640/g, "");
+}
+
+function correctArabicWordPronunciations(text) {
+  let previousWord = "";
+  return text.replace(ARABIC_WORD_PATTERN, (word) => {
+    const plain = stripArabicMarks(word);
+    const isProperNameContext = ARABIC_PROPER_NAME_PREFIXES.has(previousWord);
+    previousWord = plain;
+    if (isProperNameContext || !plain.endsWith("الخطاب")) return word;
+
+    const letters = [];
+    const indices = [];
+    for (let index = 0; index < word.length; index += 1) {
+      const char = word[index];
+      if (/[\u0621-\u064A]/.test(char)) {
+        letters.push(char);
+        indices.push(index);
+      }
+    }
+    const startIndex = indices[letters.length - 6];
+    const endIndex = indices[letters.length - 1] + 1;
+    if (startIndex === undefined || endIndex <= startIndex) return word;
+    return `${word.slice(0, startIndex)}الْخِطَاب${word.slice(endIndex)}`;
+  });
+}
+
+function applyArabicPronunciationCorrections(text) {
+  if (typeof text !== "string" || !text) return text;
+  let corrected = text;
+  for (const correction of ARABIC_PRONUNCIATION_PHRASES) {
+    corrected = corrected.replace(correction.pattern, correction.vocalized);
+  }
+  return correctArabicWordPronunciations(corrected);
+}
+
 function collectSpeechAudio(audioStream) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -948,10 +1043,10 @@ function loadArabicDiacritizer() {
 async function enhanceArabicForSpeech(text, diacritize) {
   if (process.env.TTS_DIACRITIZATION === "off") return text;
   try {
-    return await diacritize(text);
+    return applyArabicPronunciationCorrections(await diacritize(text));
   } catch (error) {
     console.error("Arabic diacritization failed; reading the plain text:", error.message);
-    return text;
+    return applyArabicPronunciationCorrections(text);
   }
 }
 
@@ -1137,6 +1232,7 @@ if (require.main === module) {
 
 module.exports = {
   app,
+  applyArabicPronunciationCorrections,
   enhanceArabicForSpeech,
   findTafsir,
   findRecordedTafsirSegment,

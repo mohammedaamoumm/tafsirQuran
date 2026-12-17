@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { afterEach, test } = require("node:test");
 const quran = require("../data/quran.json");
 const {
+  applyArabicPronunciationCorrections,
   enhanceArabicForSpeech,
   findRecordedTafsirSegment,
   findTafsir,
@@ -258,4 +259,43 @@ test("speech enhancement can be switched off with TTS_DIACRITIZATION=off", async
       process.env.TTS_DIACRITIZATION = original;
     }
   }
+});
+
+test("speech pronunciation corrections enforce correct Arabic tashkeel for common phrases", () => {
+  const corrected = applyArabicPronunciationCorrections(
+    "يَقُول تَعَالَى وَقَال تَعَالَى وَقَالَ الله تَعَالَى وَالْخَطَّابُ وَهَذَا الْخَطَّابِ " +
+    "وَصَلَّى الله عَلَيْهِ وَسَلَّم وَعَلَيْهِ الصَّلَاةُ وَالسَّلَام"
+  );
+
+  assert.match(corrected, /يَقُولُ تَعَالَى/);
+  assert.match(corrected, /وَقَالَ تَعَالَى/);
+  assert.match(corrected, /وَقَالَ اللَّهُ تَعَالَى/);
+  assert.match(corrected, /وَالْخِطَابُ/);
+  assert.match(corrected, /وَهَذَا الْخِطَابُ/);
+  assert.match(corrected, /وَصَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ/);
+  assert.match(corrected, /وَعَلَيْهِ الصَّلَاةُ وَالسَّلَامُ/);
+
+  assert.equal(
+    applyArabicPronunciationCorrections("عُمَرُ بْنُ الْخَطَّابِ"),
+    "عُمَرُ بْنُ الْخَطَّابِ"
+  );
+});
+
+test("speech enhancement applies pronunciation corrections after diacritization and on fallback", async () => {
+  const enhanced = await enhanceArabicForSpeech(
+    "يقول تعالى",
+    async () => "يَقُول تَعَالَى"
+  );
+  assert.equal(enhanced, "يَقُولُ تَعَالَى");
+
+  const fallback = await enhanceArabicForSpeech("يقول تعالى", async () => {
+    throw new Error("diacritizer offline");
+  });
+  assert.equal(fallback, "يَقُولُ تَعَالَى");
+
+  const khattab = await enhanceArabicForSpeech(
+    "هذا الخطاب",
+    async () => "هَذَا الْخَطَّابِ"
+  );
+  assert.equal(khattab, "هَذَا الْخِطَابُ");
 });
