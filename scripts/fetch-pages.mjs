@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
 const base = 'https://raw.githubusercontent.com/Zizwar/mushaf-site/master/fahres/page/images/muhammadi/';
-const outDir = 'D:/tafsirQuran/public/pages';
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const outDir = path.join(root, 'public', 'pages');
 fs.mkdirSync(outDir, { recursive: true });
 const pages = [];
 for (let p = 3; p <= 640; p++) pages.push(p);

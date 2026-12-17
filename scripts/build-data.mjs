@@ -1,12 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import * as warshMeta from 'quran-meta/warsh';
 import * as hafsMeta from 'quran-meta/hafs';
 
-const ROOT = 'D:/tafsirQuran';
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SRC = path.join(ROOT, '_sources');
 const OUT = path.join(ROOT, 'data');
+fs.mkdirSync(SRC, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
 const { textwarsh } = await import(pathToFileURL(path.join(SRC, 'textwarsh.mjs')).href);

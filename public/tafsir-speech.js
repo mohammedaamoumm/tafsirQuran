@@ -31,6 +31,37 @@
       .trim();
   }
 
+  function normalizeArabicForMatch(value) {
+    return normalizeArabic(value)
+      .replace(/\u0627/g, "")
+      .replace(/[\u0624\u0626]/g, "\u0621")
+      .replace(/\u0629/g, "\u0647")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  const BASMALA_MATCH_TEXT = normalizeArabicForMatch("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ");
+
+  function stripLeadingBasmala(normalizedText) {
+    if (!normalizedText || normalizedText === BASMALA_MATCH_TEXT) return normalizedText;
+    const prefix = `${BASMALA_MATCH_TEXT} `;
+    return normalizedText.startsWith(prefix)
+      ? normalizedText.slice(prefix.length).trim()
+      : normalizedText;
+  }
+
+  function stripEmbeddedAyahNumbers(value) {
+    return String(value || "").replace(
+      /[\(\[\{]\s*[\d٠-٩۰-۹]+(?:\s*[-–—،,]\s*[\d٠-٩۰-۹]+)*\s*[\)\]\}]/g,
+      " "
+    );
+  }
+
+  function containsPhrase(text, phrase) {
+    if (!text || !phrase) return false;
+    return ` ${text} `.includes(` ${phrase} `);
+  }
+
   function toAsciiDigits(value) {
     return String(value)
       .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
@@ -111,8 +142,9 @@
 
     const records = [];
     const byKey = new Map();
-    const addRecord = (ayah, keys, rawText) => {
-      const text = normalizeArabic(rawText || "");
+    const addRecord = (ayah, keys, rawText, stripBasmala = false) => {
+      let text = normalizeArabicForMatch(rawText || "");
+      if (stripBasmala) text = stripLeadingBasmala(text);
       if (!text) return;
       const record = {
         ayah,
@@ -122,26 +154,52 @@
       };
       records.push(record);
       for (const key of keys) {
-        const existing = byKey.get(key);
-        if (!existing || existing.text.length < record.text.length) byKey.set(key, record);
+        if (byKey.has(key)) continue;
+        byKey.set(key, record);
       }
     };
 
     if (simpleQuran) {
+      const indexedKeys = new Set();
       for (const ayah of data.ayahs) {
         for (const key of getHafsKeys(ayah)) {
+          if (indexedKeys.has(key)) continue;
+          indexedKeys.add(key);
           const simpleText = simpleQuran[key];
+          const surahNumber = Number(key.split(":")[0]);
           if (simpleText) {
-            addRecord(ayah, [key], simpleText);
+            addRecord(ayah, [key], simpleText, surahNumber !== 1);
           } else if (ayah.hafs.start === ayah.hafs.end) {
-            addRecord(ayah, [key], ayah.hafsText);
+            addRecord(ayah, [key], ayah.hafsText, false);
           }
         }
+      }
+      // The local Mushaf uses Warsh verse groupings, so a Hafs key such as
+      // 1:1 can be absent from data.ayahs even though the simple index has it.
+      for (const [key, simpleText] of Object.entries(simpleQuran)) {
+        if (indexedKeys.has(key) || !simpleText) continue;
+        const [surahNumber, verseNumber] = key.split(":").map(Number);
+        const fallbackAyah = data.ayahs.find((ayah) =>
+          ayah.hafs.surah === surahNumber &&
+          verseNumber >= ayah.hafs.start &&
+          verseNumber <= ayah.hafs.end
+        ) || data.ayahs.find((ayah) => ayah.s === surahNumber && ayah.a === verseNumber);
+        if (!fallbackAyah) continue;
+        indexedKeys.add(key);
+        addRecord(
+          {
+            ...fallbackAyah,
+            hafs: { ...fallbackAyah.hafs, surah: surahNumber, start: verseNumber, end: verseNumber },
+          },
+          [key],
+          simpleText,
+          surahNumber !== 1
+        );
       }
     }
     if (!records.length) {
       for (const ayah of data.ayahs) {
-        addRecord(ayah, getHafsKeys(ayah), ayah.hafsText);
+        addRecord(ayah, getHafsKeys(ayah), ayah.hafsText, false);
       }
     }
 
@@ -177,8 +235,8 @@
   }
 
   function quoteMatchesRecord(normalizedQuote, quoteWords, record, allowTruncatedPrefix) {
-    if (normalizedQuote.includes(record.text)) return true;
-    if (record.text.includes(normalizedQuote)) return true;
+    if (containsPhrase(normalizedQuote, record.text)) return true;
+    if (containsPhrase(record.text, normalizedQuote)) return true;
     return Boolean(allowTruncatedPrefix && quoteWords.length >= 6 &&
       commonPrefixWords(quoteWords, record.words) >= 6);
   }
@@ -253,15 +311,95 @@
     });
   }
 
+  function findContainedMatch(normalizedText, context) {
+    const contained = [];
+    const seen = new Set();
+    for (const record of context.index.records) {
+      if (!record.text || !containsPhrase(normalizedText, record.text)) continue;
+      const signature = record.keys.join(",");
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      contained.push({
+        record,
+        position: normalizedText.indexOf(record.text),
+      });
+    }
+    if (!contained.length) return null;
+
+    // A short verse text can be a literal substring of a longer verse (for
+    // example Al-Fatiha 1:3 inside the basmala or another quoted verse). Keep
+    // the longest text when one matched record strictly contains another.
+    contained.sort((first, second) =>
+      second.record.text.length - first.record.text.length ||
+      first.position - second.position
+    );
+    const nonNested = [];
+    for (const match of contained) {
+      const nested = nonNested.some(({ record }) =>
+        record.text !== match.record.text &&
+        containsPhrase(record.text, match.record.text)
+      );
+      if (!nested) nonNested.push(match);
+    }
+
+    const byText = new Map();
+    for (const match of nonNested) {
+      const group = byText.get(match.record.text);
+      if (group) group.push(match);
+      else byText.set(match.record.text, [match]);
+    }
+    const selected = [];
+    for (const group of byText.values()) {
+      if (group.length === 1) {
+        selected.push(group[0]);
+        continue;
+      }
+      const keys = chooseCandidate(group.map(({ record }) => record), context);
+      if (!keys?.length) return null;
+      selected.push({ ...group[0], record: { ...group[0].record, keys } });
+    }
+    if (!selected.length) return null;
+    selected.sort((first, second) => first.position - second.position);
+    return {
+      keys: [...new Set(selected.flatMap(({ record }) => record.keys))],
+      fullMatch: true,
+    };
+  }
+
+  function findPartialMatch(normalizedText, context, allowTruncatedPrefix) {
+    const words = normalizedText.split(" ").filter(Boolean);
+    const partial = [];
+    for (const record of context.index.records) {
+      if (containsPhrase(record.text, normalizedText)) {
+        partial.push(record);
+      } else if (allowTruncatedPrefix && words.length >= 6 &&
+          commonPrefixWords(words, record.words) >= 6) {
+        partial.push(record);
+      }
+    }
+    if (!partial.length) return null;
+    const keys = chooseCandidate(partial, context);
+    return keys?.length ? { keys, fullMatch: false } : null;
+  }
+
+  function splitQuoteFragments(quote) {
+    return stripEmbeddedAyahNumbers(quote)
+      .split(/\s*\*\s*|\n+/)
+      .map((part) => stripLeadingBasmala(normalizeArabicForMatch(part)))
+      .filter((part) => part && /[\p{L}]/u.test(part));
+  }
+
   function findQuotedAyahKeys(quote, context, options = {}) {
     const {
       allowTruncatedPrefix = false,
       reference = null,
       minimumWords = 3,
     } = options;
-    const normalizedQuote = normalizeArabic(quote);
+    const fullNormalized = normalizeArabicForMatch(stripEmbeddedAyahNumbers(quote));
+    const fullWords = fullNormalized.split(" ").filter(Boolean);
+    if (fullWords.length < minimumWords) return null;
+    const normalizedQuote = stripLeadingBasmala(fullNormalized);
     const quoteWords = normalizedQuote.split(" ").filter(Boolean);
-    if (quoteWords.length < minimumWords) return null;
 
     if (reference) {
       const referenceKeys = parseVerseReference(reference, context.data);
@@ -271,49 +409,60 @@
       }
     }
 
-    const contained = [];
-    for (const record of context.index.records) {
-      if (normalizedQuote.includes(record.text)) {
-        contained.push({ record, position: normalizedQuote.indexOf(record.text) });
+    const contained = findContainedMatch(normalizedQuote, context);
+    if (contained) return contained;
+
+    // A Shamela quote may join the tail of one verse and the beginning of the
+    // next, separated by "*". Match each fragment against the Quran text.
+    const fragments = splitQuoteFragments(quote);
+    if (fragments.length > 1) {
+      const keys = [];
+      let allMatched = true;
+      for (const fragment of fragments) {
+        const fragmentMatch = findContainedMatch(fragment, context) ||
+          findPartialMatch(fragment, context, false);
+        if (!fragmentMatch?.keys?.length) {
+          allMatched = false;
+          break;
+        }
+        keys.push(...fragmentMatch.keys);
       }
-    }
-    if (contained.length) {
-      contained.sort((first, second) =>
-        first.position - second.position ||
-        second.record.words.length - first.record.words.length
-      );
-      return {
-        keys: [...new Set(contained.flatMap(({ record }) => record.keys))],
-        fullMatch: true,
-      };
+      if (allMatched && keys.length) {
+        return { keys: [...new Set(keys)], fullMatch: false };
+      }
     }
 
-    const partial = [];
-    for (const record of context.index.records) {
-      if (record.text.includes(normalizedQuote)) {
-        partial.push(record);
-      } else if (allowTruncatedPrefix && quoteWords.length >= 6 &&
-          commonPrefixWords(quoteWords, record.words) >= 6) {
-        partial.push(record);
-      }
-    }
-    if (partial.length) {
-      const keys = chooseCandidate(partial, context);
-      if (keys?.length) return { keys, fullMatch: false };
-    }
+    const partial = findPartialMatch(normalizedQuote, context, allowTruncatedPrefix);
+    if (partial) return partial;
 
     const selectedAyah = context.selectedAyah;
     if (selectedAyah) {
-      const selectedVerse = normalizeArabic(selectedAyah.hafsText || "");
-      if (selectedVerse && (normalizedQuote.includes(selectedVerse) ||
-          selectedVerse.includes(normalizedQuote))) {
+      const selectedVerse = normalizeArabicForMatch(selectedAyah.hafsText || "");
+      if (selectedVerse && (containsPhrase(normalizedQuote, selectedVerse) ||
+          containsPhrase(selectedVerse, normalizedQuote))) {
         return {
           keys: getHafsKeys(selectedAyah),
-          fullMatch: normalizedQuote.includes(selectedVerse),
+          fullMatch: containsPhrase(normalizedQuote, selectedVerse),
         };
       }
     }
     return null;
+  }
+
+  function isLikelyQuranFragment(text, context) {
+    const normalized = stripLeadingBasmala(
+      normalizeArabicForMatch(stripEmbeddedAyahNumbers(text))
+    );
+    const words = normalized.split(" ").filter(Boolean);
+    if (words.length < 4) return false;
+    const runLength = 4;
+    for (let start = 0; start + runLength <= words.length; start += 1) {
+      const phrase = words.slice(start, start + runLength).join(" ");
+      if (context.index.records.some((record) => containsPhrase(record.text, phrase))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function getReferenceAfter(text, offset) {
@@ -364,7 +513,11 @@
             minimumWords: 2,
           });
           if (!match?.keys?.length) {
-            throw new Error("تعذر ربط آية مقتبسة بموضع موثوق في المصحف؛ أُوقفت القراءة الصوتية.");
+            if (char === "﴿" || isLikelyQuranFragment(content, context)) {
+              throw new Error("تعذر ربط آية مقتبسة بموضع موثوق في المصحف؛ أُوقفت القراءة الصوتية.");
+            }
+            cursor = closeIndex + 1;
+            continue;
           }
           if (shouldReciteQuote(match, wordCount)) {
             spans.push({ start: cursor, end: closeIndex + 1, kind: "quran", keys: match.keys });
@@ -383,7 +536,11 @@
               minimumWords: 2,
             });
             if (!match?.keys?.length) {
-              throw new Error("تعذر ربط آية مقتبسة بموضع موثوق في المصحف؛ أُوقفت القراءة الصوتية.");
+              if (char === "﴿" || isLikelyQuranFragment(trailing, context)) {
+                throw new Error("تعذر ربط آية مقتبسة بموضع موثوق في المصحف؛ أُوقفت القراءة الصوتية.");
+              }
+              cursor = text.length;
+              continue;
             }
             if (shouldReciteQuote(match, wordCount)) {
               spans.push({ start: cursor, end: text.length, kind: "quran", keys: match.keys });
@@ -422,7 +579,7 @@
     const pattern = /\S+/g;
     let match;
     while ((match = pattern.exec(text))) {
-      const normalized = normalizeArabic(match[0]);
+      const normalized = normalizeArabicForMatch(match[0]);
       if (!normalized) continue;
       for (const word of normalized.split(" ").filter(Boolean)) {
         tokens.push({
@@ -455,19 +612,25 @@
       .trim();
   }
 
+  function pushTextChunk(segments, chunk) {
+    const text = String(chunk || "").trim();
+    if (!text || !/[\p{L}]/u.test(text)) return;
+    segments.push({ type: "text", text });
+  }
+
   function appendSentenceChunks(segments, sentence) {
     const words = sentence.split(/\s+/).filter(Boolean);
     let chunk = "";
     for (const word of words) {
       const next = chunk ? `${chunk} ${word}` : word;
       if (next.length > MAX_TTS_CHARS && chunk) {
-        segments.push({ type: "text", text: chunk });
+        pushTextChunk(segments, chunk);
         chunk = word;
       } else {
         chunk = next;
       }
     }
-    if (chunk) segments.push({ type: "text", text: chunk });
+    pushTextChunk(segments, chunk);
   }
 
   function appendTextSegments(segments, text) {

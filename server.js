@@ -309,6 +309,18 @@ function matchSurahs(normalizedText, normalizedSurahs) {
   );
 }
 
+function normalizeArabicForMatch(value) {
+  // Matching key that ignores orthographic differences in long alif
+  // (e.g. إله vs إلٰه, الصلاة vs الصلوٰة). Used only for comparison, never
+  // for Shamela search queries.
+  return normalizeArabic(value)
+    .replace(/\u0627/g, "")
+    .replace(/[\u0624\u0626]/g, "\u0621")
+    .replace(/\u0629/g, "\u0647")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function matchNamedSurahPair(normalizedText, normalizedSurahs) {
   const pair = normalizedText.match(/سورتي\s+(\S+)\s+و(\S+)/);
   if (!pair) return [];
@@ -504,35 +516,42 @@ function parseToolResult(responseText) {
 }
 
 async function callShamela(toolName, args) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetch("https://mcp.shamela.ws", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: toolName, arguments: args },
-      }),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`تعذر الاتصال بالشاملة (HTTP ${response.status}).`);
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch("https://mcp.shamela.ws", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: toolName, arguments: args },
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`تعذر الاتصال بالشاملة (HTTP ${response.status}).`);
+      }
+      return parseToolResult(await response.text());
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error("انتهت مهلة الاتصال بالشاملة. حاول مرة أخرى.");
+      }
+      if (attempt < 3 && /Search workers are busy/i.test(error.message)) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
     }
-    return parseToolResult(await response.text());
-  } catch (error) {
-    if (error.name === "AbortError") {
-      throw new Error("انتهت مهلة الاتصال بالشاملة. حاول مرة أخرى.");
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
   }
+  throw new Error("تعذر الاتصال بالشاملة. حاول مرة أخرى.");
 }
 
 function getCitation(source) {
@@ -559,15 +578,22 @@ function getAyahMatchingText(ayah) {
 function getSearchVariants(verseText) {
   const words = normalizeArabic(verseText).split(" ").filter((word) => word.length > 1);
   const windowSize = 7;
+  const verificationSize = 10;
   const windows = [
-    words.slice(0, windowSize),
-    words.slice(Math.max(0, words.length - windowSize)),
+    {
+      queryWords: words.slice(0, windowSize),
+      verifyWords: words.slice(0, verificationSize),
+    },
+    {
+      queryWords: words.slice(Math.max(0, words.length - windowSize)),
+      verifyWords: words.slice(Math.max(0, words.length - verificationSize)),
+    },
   ];
   const seen = new Set();
   return windows
-    .map((window) => ({
-      query: window.join(" "),
-      phraseToVerify: window.slice(0, 4).join(" "),
+    .map(({ queryWords, verifyWords }) => ({
+      query: queryWords.join(" "),
+      phraseToVerify: normalizeArabicForMatch(verifyWords.join(" ")),
     }))
     .filter(({ query, phraseToVerify }) => {
       if (query.split(" ").length < 3 || !phraseToVerify || seen.has(query)) return false;
@@ -587,7 +613,8 @@ function escapeXml(value) {
 
 function isValidSpeechText(value) {
   return typeof value === "string" && value.trim().length > 0 &&
-    value.trim().length <= 700 && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
+    value.trim().length <= 700 && /\p{L}/u.test(value) &&
+    !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value);
 }
 
 function prepareArabicSpeechText(value) {
@@ -797,7 +824,7 @@ async function findTafsir(ayah, preferredBook) {
         );
         if (!source?.text) continue;
 
-        const normalizedSource = normalizeArabic(source.text);
+        const normalizedSource = normalizeArabicForMatch(source.text);
         if (!normalizedSource.includes(phraseToVerify)) continue;
         const citation = getCitation(source);
         if (!citation) continue;
@@ -947,6 +974,37 @@ async function diacritizeSpeechText(text) {
   return enhanced;
 }
 
+async function synthesizeSpeechAudio(spokenText, attempts = 2) {
+  let lastError;
+  const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    let tts;
+    try {
+      tts = new MsEdgeTTS({
+        connectionTimeoutMs: 10000,
+        synthesisTimeoutMs: 60000,
+      });
+      await tts.setMetadata(tafsirVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(escapeXml(spokenText));
+      const audio = await collectSpeechAudio(audioStream);
+      if (!audio.length) throw new Error("لم يُنتج مزود الصوت بيانات صوتية.");
+      return audio;
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } finally {
+      try {
+        tts?.close();
+      } catch (closeError) {
+        console.error("Closing speech client failed:", closeError.message);
+      }
+    }
+  }
+  throw lastError;
+}
+
 app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, response) => {
   const text = request.body?.text;
   if (!isValidSpeechText(text)) {
@@ -954,7 +1012,6 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
     return;
   }
 
-  let tts;
   try {
     const speechText = prepareArabicSpeechText(text);
     if (!isValidSpeechText(speechText)) {
@@ -962,15 +1019,7 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
       return;
     }
     const spokenText = await diacritizeSpeechText(speechText);
-    const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
-    tts = new MsEdgeTTS({
-      connectionTimeoutMs: 10000,
-      synthesisTimeoutMs: 60000,
-    });
-    await tts.setMetadata(tafsirVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(spokenText));
-    const audio = await collectSpeechAudio(audioStream);
-    if (!audio.length) throw new Error("لم يُنتج مزود الصوت بيانات صوتية.");
+    const audio = await synthesizeSpeechAudio(spokenText);
     response.set({
       "Content-Type": "audio/mpeg",
       "Cache-Control": "no-store",
@@ -981,8 +1030,6 @@ app.post("/api/tafsir-speech", express.json({ limit: "8kb" }), async (request, r
   } catch (error) {
     console.error("Arabic tafsir voice request failed:", error.message);
     response.status(502).json({ error: "تعذر إنشاء الصوت العربي للتفسير." });
-  } finally {
-    tts?.close();
   }
 });
 

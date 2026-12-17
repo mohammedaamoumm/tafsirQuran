@@ -11,10 +11,11 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <a class="skip-link" href="#reader">تجاوز إلى قارئ المصحف</a>
     <header class="topbar">
       <a class="brand" href="#reader" aria-label="العودة إلى المصحف">
         <span class="brand-mark" aria-hidden="true">ق</span>
-        <span>
+        <span class="brand-copy">
           <strong>تفسير القرآن</strong>
           <small id="editionBrand">مصحف ورش عن نافع</small>
         </span>
@@ -24,25 +25,35 @@
         <button class="text-button" id="methodButton" type="button">منهج الموقع</button>
         <button class="text-button sources-button" id="sourcesButton" type="button">مصادر الموقع</button>
         <button class="text-button" id="readingOptionsButton" type="button">خيارات القراءة</button>
-        <button class="icon-button" id="themeButton" type="button" aria-label="تبديل الوضع الليلي" title="تبديل الوضع الليلي">
+        <button class="icon-button theme-button" id="themeButton" type="button" aria-label="تبديل الوضع الليلي" title="تبديل الوضع الليلي">
           <span aria-hidden="true">◐</span>
+          <span class="theme-label" id="themeLabel">الوضع الليلي</span>
         </button>
       </nav>
     </header>
 
     <main>
       <section class="intro" aria-labelledby="pageTitle">
-        <div>
+        <div class="intro-copy-block">
           <p class="eyebrow"><span class="eyebrow-dot"></span> قراءة بتأنٍّ ورجوع إلى المصدر</p>
           <h1 id="pageTitle">بين يديك <span>كتاب الله</span></h1>
           <p class="intro-copy">اختر طبعة المصحف وطريقة عرض الأرقام، واستمع للتلاوة، وراجع التفسير من مصدره.</p>
+          <div class="intro-highlights" aria-label="مزايا القارئ">
+            <span>تلاوة مع تتبّع الصفحة</span>
+            <span>تفسير موثّق بالمصدر</span>
+            <span>ورشتان: ورش وحفص</span>
+          </div>
         </div>
         <div class="intro-stat" aria-label="معلومات المصحف">
-          <span class="stat-number" id="pageCount" data-number="638">638</span>
-          <span class="stat-label">صفحة</span>
-          <span class="stat-divider"></span>
-          <span class="stat-number" data-number="114">114</span>
-          <span class="stat-label">سورة</span>
+          <div class="stat-card">
+            <span class="stat-number" id="pageCount" data-number="638">638</span>
+            <span class="stat-label">صفحة</span>
+          </div>
+          <span class="stat-divider" aria-hidden="true"></span>
+          <div class="stat-card">
+            <span class="stat-number" data-number="114">114</span>
+            <span class="stat-label">سورة</span>
+          </div>
         </div>
       </section>
 
@@ -180,7 +191,9 @@
               <div class="audio-controls">
                 <button class="primary-button" id="playVerseButton" type="button"><span aria-hidden="true">▶</span> استمع للآية</button>
                 <button class="secondary-button" id="playPageButton" type="button" title="تشغيل آيات الصفحة بالتتابع"><span aria-hidden="true">▤</span> الصفحة</button>
-                <button class="stop-button" id="stopAudioButton" type="button" aria-label="إيقاف التلاوة" title="إيقاف التلاوة">■</button>
+                <button class="secondary-button" id="playQuranButton" type="button" title="تشغيل القرآن الكريم كاملًا بالتتابع من الموضع الحالي مع الانتقال التلقائي بين الصفحات"><span aria-hidden="true">▶</span> القرآن كاملًا تلقائيًا</button>
+                <button class="secondary-button pause-audio-button" id="pauseAudioButton" type="button" disabled aria-label="إيقاف مؤقت للتلاوة" title="إيقاف مؤقت للتلاوة">⏸ إيقاف مؤقت</button>
+                <button class="stop-button" id="stopAudioButton" type="button" aria-label="إيقاف التلاوة" title="إيقاف التلاوة">⏹ إيقاف التلاوة</button>
               </div>
               <div class="recitation-tracker" id="recitationTracker" hidden>
                 <div class="recitation-tracker-heading">
@@ -239,9 +252,9 @@
               <a class="speech-source" id="tafsirRecitationSource" href="https://everyayah.com/data/Alafasy_128kbps/" target="_blank" rel="noopener noreferrer">مصدر تلاوة الآيات المقتبسة ↗</a>
               <div class="speech-actions">
                 <button id="speakTafsirButton" type="button" disabled>▶ استمع للتفسير: الشرح بالصوت العربي والآيات بتلاوة القارئ</button>
-                <button id="pauseSpeechButton" type="button" disabled aria-label="إيقاف مؤقت">Ⅱ</button>
-                <button id="resumeSpeechButton" type="button" disabled aria-label="استئناف القراءة">↻</button>
-                <button id="stopSpeechButton" type="button" disabled aria-label="إيقاف الصوت">■</button>
+                <button id="pauseSpeechButton" type="button" disabled aria-label="إيقاف مؤقت لقراءة التفسير">⏸ إيقاف مؤقت</button>
+                <button id="resumeSpeechButton" type="button" disabled aria-label="استئناف قراءة التفسير">▶ متابعة</button>
+                <button id="stopSpeechButton" type="button" disabled aria-label="إيقاف الصوت">⏹ إيقاف</button>
               </div>
               <label class="speed-control" for="speechRate">
                 سرعة القراءة

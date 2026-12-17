@@ -175,6 +175,26 @@ test("resolves a clipped Quran verse when later orthography differs from the loc
   );
 });
 
+test("matches Quran text across imla'i alif and hamza-seat differences", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const target = getHafsAyah(2, 255);
+  const quote = simpleQuran["2:255"]
+    .replace("إِلَٰهَ", "إِلَهَ")
+    .replace("يَئُودُهُ", "يُؤُودُهُ");
+  const plan = buildSpeechPlan(
+    tafsirWithText(`﴿${quote}﴾ [البقرة: ٢٥٥]`),
+    quran,
+    target,
+    "2:255",
+    simpleQuran
+  );
+
+  assert.deepEqual(
+    plan.filter((segment) => segment.type === "quran").map((segment) => segment.key),
+    ["2:255"]
+  );
+});
+
 test("splits long narration into bounded text-to-speech chunks", () => {
   const narration = Array.from({ length: 220 }, () => "شرح").join(" ");
   const plan = buildSpeechPlan(tafsirWithText(narration), quran, null, null);
@@ -182,6 +202,90 @@ test("splits long narration into bounded text-to-speech chunks", () => {
 
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every((segment) => segment.text.length <= 700));
+});
+
+test("skips punctuation-only narration chunks around Quran quotes", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const target = getHafsAyah(4, 69);
+  const plan = buildSpeechPlan(
+    tafsirWithText(`﴿${target.hafsText}﴾.`),
+    quran,
+    target,
+    "4:69",
+    simpleQuran
+  );
+  const textChunks = plan.filter((segment) => segment.type === "text").map((segment) => segment.text);
+
+  assert.ok(textChunks.length > 0);
+  assert.equal(textChunks.includes("."), false);
+  assert.equal(textChunks.some((text) => !/[\p{L}]/u.test(text)), false);
+});
+
+test("matches multi-verse quotes with embedded ayah numbers and separators", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const firstWords = simpleQuran["35:27"].split(/\s+/);
+  const secondWords = simpleQuran["35:28"].split(/\s+/);
+  const quote = `${firstWords.slice(14).join(" ")} * (٢٨) ${secondWords.slice(0, 14).join(" ")}`;
+  const plan = buildSpeechPlan(
+    tafsirWithText(`﴿${quote}﴾ [فاطر: ٢٧، ٢٨]`),
+    quran,
+    null,
+    null,
+    simpleQuran
+  );
+
+  assert.deepEqual(
+    plan.filter((segment) => segment.type === "quran").map((segment) => segment.key),
+    ["35:27", "35:28"]
+  );
+});
+
+test("matches surah-opening quotes without mistaking the basmala for Al-Fatiha", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const plan = buildSpeechPlan(
+    tafsirWithText("﴿بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ يس * وَالْقُرْآنِ الْحَكِيمِ﴾"),
+    quran,
+    null,
+    null,
+    simpleQuran
+  );
+
+  assert.deepEqual(
+    plan.filter((segment) => segment.type === "quran").map((segment) => segment.key),
+    ["36:1", "36:2"]
+  );
+});
+
+test("narrates unmatched non-Quran brace quotes while stopping on Quran-like ones", () => {
+  const hadith = "من سن سنة حسنة فله أجرها وأجر من عمل بها إلى يوم القيامة، ومن سن سنة سيئة فعليه وزرها ووزر من عمل بها إلى يوم القيامة";
+  const plan = buildSpeechPlan(
+    tafsirWithText(`ولهذا: {${hadith}} وهذا الموضع بينه علو مرتبة الدعوة.`),
+    quran,
+    null,
+    null
+  );
+  const spoken = plan
+    .filter((segment) => segment.type === "text")
+    .map((segment) => segment.text)
+    .join(" ");
+
+  assert.equal(plan.some((segment) => segment.type === "quran"), false);
+  assert.equal(spoken.includes("من سن سنة حسنة"), true);
+
+  const target = getHafsAyah(4, 69);
+  const targetWords = target.hafsText.split(/\s+/);
+  targetWords[Math.floor(targetWords.length / 2)] = "كلمة";
+  const alteredVerse = targetWords.join(" ");
+  assert.throws(
+    () => buildSpeechPlan(
+      tafsirWithText(`{${alteredVerse}}`),
+      quran,
+      target,
+      "4:69",
+      require("../data/quran-simple.json")
+    ),
+    /تعذر ربط آية مقتبسة/
+  );
 });
 
 test("validates the selected reader's audio identity and complete verse timings", () => {
@@ -254,9 +358,11 @@ test("maps only trusted recorded tafsir clips with an explicit matching ayah ran
   assert.equal(findRecordedTafsirSegment(segments, 4, 3, 5), null);
 });
 
-test("rejects empty and oversized TTS inputs", () => {
-  assert.equal(isValidSpeechText("نص عربي"), true);
+test("rejects empty, punctuation-only, numeric-only and oversized TTS inputs", () => {
+  assert.equal(isValidSpeechText("نص عربي."), true);
   assert.equal(isValidSpeechText("  "), false);
+  assert.equal(isValidSpeechText("."), false);
+  assert.equal(isValidSpeechText("١٢٣"), false);
   assert.equal(isValidSpeechText("ا".repeat(701)), false);
 });
 
@@ -307,6 +413,11 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text: "" }),
   });
+  const punctuationSpeechResponse = await fetch(`${baseUrl}/api/tafsir-speech`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "." }),
+  });
   const timingResponse = await fetch(`${baseUrl}/api/alkouchi-timings?s=115`);
   const invalidTafsirAudioResponse = await fetch(`${baseUrl}/api/tafsir-audio?s=1&a=8`);
   const invalidSurahAudioResponse = await fetch(`${baseUrl}/api/alkouchi-audio?s=0`);
@@ -319,6 +430,7 @@ test("speech, timing, and audio endpoints reject invalid input without calling p
   });
 
   assert.equal(speechResponse.status, 400);
+  assert.equal(punctuationSpeechResponse.status, 400);
   assert.equal(timingResponse.status, 400);
   assert.equal(invalidTafsirAudioResponse.status, 400);
   assert.equal(invalidSurahAudioResponse.status, 400);
