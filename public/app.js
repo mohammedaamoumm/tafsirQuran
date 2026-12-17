@@ -516,6 +516,7 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = `contents-item${current ? " is-current" : ""}`;
+    if (current) button.setAttribute("aria-current", "page");
     const strong = document.createElement("strong");
     strong.textContent = title;
     const small = document.createElement("small");
@@ -529,23 +530,35 @@
     const fragment = document.createDocumentFragment();
     if (listMode === "surahs") {
       data.surahs.forEach((surah) => {
+        const current = getPageAyahs(page).some((ayah) => ayah.s === surah.n);
         fragment.append(createContentsItem(
           surah.name,
-          `صفحة ${toArabicDigits(getSurahStartPage(surah))}`,
+          `صفحة ${toArabicDigits(current ? page : getSurahStartPage(surah))}`,
           () => {
+            if (current) {
+              navigateTo(page, selectedAyah);
+              return;
+            }
             const firstAyah = data.ayahs.find((ayah) => ayah.s === surah.n);
             navigateTo(getAyahPage(firstAyah), firstAyah);
           },
-          getPageAyahs(page).some((ayah) => ayah.s === surah.n)
+          current
         ));
       });
     } else if (listMode === "juz") {
       getEditionStarts("juz", data.juzStarts).forEach((juz) => {
+        const current = getPageData(page)?.juz === juz.n;
         fragment.append(createContentsItem(
           `الجزء ${toArabicDigits(juz.n)}`,
-          `صفحة ${toArabicDigits(juz.page)}`,
-          () => navigateTo(juz.page, data.ayahs.find((ayah) => ayah.s === juz.s && ayah.a === juz.a)),
-          getPageData(page)?.juz === juz.n
+          `صفحة ${toArabicDigits(current ? page : juz.page)}`,
+          () => {
+            if (current) {
+              navigateTo(page, selectedAyah);
+              return;
+            }
+            navigateTo(juz.page, data.ayahs.find((ayah) => ayah.s === juz.s && ayah.a === juz.a));
+          },
+          current
         ));
       });
     } else {
