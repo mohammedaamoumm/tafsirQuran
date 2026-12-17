@@ -50,7 +50,7 @@
 - **مشاري راشد العفاسي برواية حفص** من ملفات EveryAyah، آيةً آية.
 - **العيون الكوشي برواية ورش** من تسجيل السورة في المصحف الذهبي، مع توقيتات بدايات الآيات.
 - تشغيل الآية المحددة، أو آيات الصفحة بالتتابع، أو **القرآن كاملًا تلقائيًا** بدءًا من الموضع الحالي.
-- مؤشر حي للآية الجارية وتقدمها، وتمييزها على الصفحة، مع خيار متابعة الصفحة تلقائيًا أو إيقاف المتابعة والتنقل يدويًا.
+- مؤشر حي للآية الجارية وتقدمها، وتمييزها على الصفحة، وشريط تزامن أسفل المصحف يعرض القارئ ومرجع الآية ونصها وتقدمها عند توفره، مع خيار متابعة الصفحة تلقائيًا أو إيقاف المتابعة والتنقل يدويًا وزر للعودة إلى موضع التلاوة.
 - انتقال تلقائي بين السور في وضع التشغيل الكامل.
 - أزرار واضحة: **إيقاف مؤقت للتلاوة**، **إيقاف التلاوة**، و**متابعة**، مع تمييزها عن أزرار صوت التفسير.
 - سرعة التفسير الاصطناعي لا تؤثر على التلاوة؛ تلاوة القرآن تعمل دائمًا بالسرعة الطبيعية `1x`.
@@ -202,7 +202,7 @@ docker compose --env-file .env.docker down
 3. تُطابق الاقتباسات القرآنية مع `data/quran-simple.json`، ثم تُشغّل من تسجيل القارئ المختار:
    - **العفاسي / حفص**: ملف MP3 مستقل لكل آية من EveryAyah.
    - **العيون الكوشي / ورش**: تسجيل السورة كاملة من المصحف الذهبي، مع الانتقال إلى توقيت الآية المطلوبة.
-4. تُعرض الآية الجارية في شريط التتبع، ويمكن متابعة صفحتها تلقائيًا.
+4. تُعرض الآية الجارية في شريط التتبع وأسفل المصحف، وتتحول الصفحة تلقائيًا إلى موضعها مع تمييز الموضع عند توفره.
 5. عند التشغيل الكامل، ينتقل التطبيق بين الآيات والسور تلقائيًا حتى نهاية القرآن أو حتى الإيقاف.
 
 قيود مهمة:
@@ -440,7 +440,7 @@ This is a development project, not a scholarly certification of Quran editions, 
 - **Mishary Alafasy (Hafs)** from EveryAyah, verse by verse.
 - **Al-Ayoun Al-Koushi (Warsh)** from Golden Quran whole-surah recordings with verse timings.
 - Play the selected verse, all verses on the current page, or **the entire Quran continuously** from the current position.
-- Live verse tracker with progress, page highlighting, and an option to follow the recitation page automatically or browse manually.
+- Live verse tracker with progress, page highlighting, and a book-sync bar under the mushaf showing the reciter, verse reference, verse text when exact, and progress, with automatic page following, a manual-browse option, and a button to jump back to the recitation position.
 - Automatic movement between surahs during continuous playback.
 - Explicit controls for **pause Quran audio**, **stop Quran audio**, and **resume**, kept distinct from tafsir narration controls.
 - Tafsir playback speed affects only synthetic narration; Quran recitation always plays at `1x`.

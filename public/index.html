@@ -139,6 +139,18 @@
               <div class="page-side page-side-right" aria-hidden="true"></div>
               <div class="page-side page-side-left" aria-hidden="true"></div>
             </div>
+            <div class="book-sync" id="bookRecitationIndicator" hidden aria-live="polite">
+              <div class="book-sync-heading">
+                <span class="book-sync-dot" aria-hidden="true"></span>
+                <span class="book-sync-reader" id="bookRecitationReader">تلاوة جارية</span>
+                <strong id="bookRecitationReference"></strong>
+                <button id="bookRecitationFollowButton" type="button" title="الانتقال إلى موضع التلاوة">↗ موضع التلاوة</button>
+              </div>
+              <p class="book-sync-text" id="bookRecitationText"></p>
+              <div class="book-sync-progress" id="bookRecitationProgress" aria-hidden="true">
+                <span id="bookRecitationProgressFill"></span>
+              </div>
+            </div>
             <p class="ayah-click-hint" id="ayahClickHint">اضغط على دائرة رقم الآية في الصفحة لاختيارها، ثم استمع إليها أو اعرض تفسيرها.</p>
             <div class="page-controls">
               <button class="page-arrow" id="nextPageButton" type="button" aria-label="الصفحة التالية">

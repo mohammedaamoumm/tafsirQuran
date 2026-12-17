@@ -22,6 +22,8 @@
       "contentsList", "surahsTab", "juzTab", "bookmarksTab", "lastReadLabel",
       "resumeButton", "bookmarkButton", "bookmarkLabel", "pageSurahLabel",
       "pageTitleLabel", "pageSheet", "pageContent", "pageImage", "verseHotspots", "pageLoading",
+      "bookRecitationIndicator", "bookRecitationReader", "bookRecitationReference",
+      "bookRecitationText", "bookRecitationProgressFill", "bookRecitationFollowButton",
       "pageInput", "nextPageButton", "previousPageButton", "headerNextPageButton",
       "headerPreviousPageButton", "selectedReference",
       "verseSelect", "ayahActionHint", "playVerseButton", "playPageButton", "playQuranButton", "pauseAudioButton", "stopAudioButton",
@@ -743,6 +745,7 @@
     renderHotspots();
     setBookmarkState();
     saveLocation();
+    updateBookRecitationFollowButton();
   }
 
   function getTafsirContextKey() {
@@ -863,6 +866,7 @@
     updateVerseSelect();
     updateContentsTabs();
     saveLocation();
+    updateBookRecitationFollowButton();
     showStatus(`الصفحة ${toArabicDigits(targetPage)} · ${currentPageLabel(targetPage)}`);
   }
 
@@ -967,6 +971,51 @@
     const percent = Math.round(Math.max(0, Math.min(1, progress || 0)) * 100);
     elements.recitationProgressFill.style.width = `${percent}%`;
     elements.recitationProgressBar.setAttribute("aria-valuenow", String(percent));
+    elements.bookRecitationProgressFill.style.width = `${percent}%`;
+  }
+
+  function activeReciterDisplayName() {
+    return elements.reciterSelect.value === "alkouchi-warsh"
+      ? "العيون الكوشي · ورش"
+      : "مشاري راشد العفاسي · حفص";
+  }
+
+  function getRecitationTargetPage(ayah, key) {
+    return edition === "madani-hafs"
+      ? data.hafsVersePages[key] || getAyahPage(ayah)
+      : getAyahPage(ayah);
+  }
+
+  function updateBookRecitationPlaybackState() {
+    const active = Boolean(activeRecitationAyah);
+    const playing = active && !elements.audioPlayer.paused;
+    elements.pageSheet.classList.toggle("has-recitation", active);
+    elements.pageSheet.classList.toggle("is-reciting", playing);
+    elements.bookRecitationIndicator.classList.toggle("is-paused", active && !playing);
+  }
+
+  function updateBookRecitationFollowButton() {
+    if (!activeRecitationAyah || !activeRecitationKey) return;
+    const targetPage = getRecitationTargetPage(activeRecitationAyah, activeRecitationKey);
+    const sameSelection = selectedAyah?.i === activeRecitationAyah.i &&
+      (edition !== "madani-hafs" || selectedHafsKey === activeRecitationKey);
+    elements.bookRecitationFollowButton.hidden = targetPage === page && sameSelection;
+  }
+
+  function updateBookRecitationIndicator(ayah, reference) {
+    elements.bookRecitationIndicator.hidden = false;
+    elements.bookRecitationReader.textContent = activeReciterDisplayName();
+    elements.bookRecitationReference.textContent = reference;
+    let text = "";
+    if (edition === "madani-hafs") {
+      if (ayah.hafs.start === ayah.hafs.end) text = (ayah.hafsText || "").trim();
+    } else {
+      text = (ayah.text || ayah.plain || "").trim();
+    }
+    elements.bookRecitationText.textContent = text;
+    elements.bookRecitationText.hidden = !text;
+    updateBookRecitationFollowButton();
+    updateBookRecitationPlaybackState();
   }
 
   function clearRecitationTracker() {
@@ -974,6 +1023,11 @@
     activeRecitationKey = null;
     elements.recitationTracker.hidden = true;
     elements.recitationNowPlaying.textContent = "";
+    elements.bookRecitationIndicator.hidden = true;
+    elements.bookRecitationReference.textContent = "";
+    elements.bookRecitationText.textContent = "";
+    elements.bookRecitationFollowButton.hidden = true;
+    updateBookRecitationPlaybackState();
     setRecitationProgress(0);
     renderHotspots();
   }
@@ -1002,9 +1056,7 @@
 
   function followCurrentRecitation() {
     if (!activeRecitationAyah || !activeRecitationKey) return;
-    const targetPage = edition === "madani-hafs"
-      ? data.hafsVersePages[activeRecitationKey] || getAyahPage(activeRecitationAyah)
-      : getAyahPage(activeRecitationAyah);
+    const targetPage = getRecitationTargetPage(activeRecitationAyah, activeRecitationKey);
     const selectionChanged = selectedAyah?.i !== activeRecitationAyah.i ||
       (edition === "madani-hafs" && selectedHafsKey !== activeRecitationKey);
     selectedAyah = activeRecitationAyah;
@@ -1016,6 +1068,7 @@
     } else {
       renderHotspots();
     }
+    updateBookRecitationFollowButton();
   }
 
   function updateRecitationTracker(ayah, key, progress, follow = true) {
@@ -1030,6 +1083,7 @@
     elements.recitationNowPlaying.textContent = reference;
     elements.recitationNowPlaying.setAttribute("aria-label", `انتقل إلى ${reference}`);
     setRecitationProgress(progress);
+    updateBookRecitationIndicator(ayah, reference);
     if (changed) {
       renderHotspots();
       if (follow && elements.followRecitationToggle.checked) followCurrentRecitation();
@@ -1284,6 +1338,7 @@
       continuousSurahQueue = [];
       continuousSurahIndex = 0;
       setRecitationProgress(1);
+      updateBookRecitationPlaybackState();
       updateRecitationButtons();
       showStatus(wasContinuous ? "اكتملت تلاوة القرآن الكريم كاملًا." : "انتهت التلاوة.");
       return;
@@ -2171,6 +2226,7 @@
     });
     elements.playVerseButton.addEventListener("click", playSelectedRecitation);
     elements.recitationNowPlaying.addEventListener("click", followCurrentRecitation);
+    elements.bookRecitationFollowButton.addEventListener("click", followCurrentRecitation);
     elements.followRecitationToggle.addEventListener("change", () => {
       if (elements.followRecitationToggle.checked) followCurrentRecitation();
     });
@@ -2217,6 +2273,7 @@
     elements.stopAudioButton.addEventListener("click", stopAudio);
     elements.audioPlayer.addEventListener("play", () => {
       renderHotspots();
+      updateBookRecitationPlaybackState();
       updateRecitationButtons();
       if (tafsirSpeechActive) {
         setSpeechControls(Boolean(loadedTafsir));
@@ -2225,6 +2282,7 @@
     });
     elements.audioPlayer.addEventListener("pause", () => {
       renderHotspots();
+      updateBookRecitationPlaybackState();
       updateRecitationButtons();
       if (tafsirSpeechActive) setSpeechControls(Boolean(loadedTafsir));
     });
@@ -2267,11 +2325,13 @@
           continuousSurahQueue = [];
           continuousSurahIndex = 0;
           setRecitationProgress(1);
+          updateBookRecitationPlaybackState();
           updateRecitationButtons();
           showStatus("اكتملت تلاوة القرآن الكريم كاملًا.");
           return;
         }
         setRecitationProgress(1);
+        updateBookRecitationPlaybackState();
         updateRecitationButtons();
         showStatus("انتهت تلاوة السورة.");
         return;
