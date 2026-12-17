@@ -31,7 +31,7 @@
 المشروع **قيد التطوير**، وليس اعتمادًا علميًا أو تدقيقًا نهائيًا لروايات المصحف أو التسجيلات أو التفاسير. لا يعرض الموقع تفسيرًا مولّدًا بديلًا عند غياب نتيجة موثقة.
 
 > [!IMPORTANT]
-> **صور صفحات المصحف غير مضمّنة في المستودع.** سبب ذلك أن حق إعادة نشر صور ورش المحلية لم يُوثّق بعد. عند استنساخ المشروع أضف صورًا تملك إذنًا باستخدامها إلى `public/pages/` (ورش) و`public/pages-madani/` (حفص). يعمل التطبيق في وضع القراءة المحلي دون PostgreSQL، لكنه يحتاج هذه الصور لعرض صفحات المصحف.
+> **صور صفحات المصحف مضمّنة في المستودع مع بيان مصدرها.** لا يعني وجودها أن ترخيص إعادة نشرها موثق، خصوصًا صور ورش؛ راجع قسم «البيانات والمصادر» قبل إعادة الاستخدام أو النشر المستقل. تعمل الصور مباشرة في وضع القراءة المحلي، ويبقى PostgreSQL اختياريًا.
 >
 > **مرجع مصدر الصور:** صور ورش المحلية من [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) (مصدر غير رسمي، وإعادة نشره غير موثقة الترخيص)، ومرجع الطبعة [المصحف المحمدي الرسمي](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3). وصور مصحف المدينة ١٤٤١هـ من [مجمع الملك فهد](https://qurancomplex.gov.sa/mushaf-printing) عبر [الملف المؤرشف](https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip) ببصمة SHA-256: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`.
 
@@ -263,8 +263,8 @@ curl "http://localhost:3000/api/tafsir?s=2&a=255&source=ibn-kathir"
 │  ├─ app.js                 # التنقل، التلاوة، التتبع، التفسير، الصوت
 │  ├─ tafsir-speech.js       # تحليل نص التفسير وبناء خطة الصوت
 │  ├─ styles.css             # التصميم المتجاوب والوضع الليلي
-│  ├─ pages/                 # صور ورش — غير مضمّنة في Git
-│  └─ pages-madani/          # صور حفص — غير مضمّنة في Git
+│  ├─ pages/                 # صور ورش — مضمّنة مع مرجع المصدر
+│  └─ pages-madani/          # صور حفص — مضمّنة مع مرجع المصدر
 ├─ scripts/
 │  ├─ build-data.mjs         # إعادة بناء فهرس القرآن (متقدم)
 │  ├─ fetch-pages.mjs        # تنزيل صور ورش من المصدر غير الرسمي
@@ -283,7 +283,7 @@ curl "http://localhost:3000/api/tafsir?s=2&a=255&source=ibn-kathir"
 
 | المصدر | الاستخدام | ملاحظات |
 |---|---|---|
-| **صور ورش** من [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) | صفحات المصحف المغربي | مصدر غير رسمي، ولا يوجد ترخيص موثق لإعادة النشر. الصور غير مضمّنة. |
+| **صور ورش** من [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) | صفحات المصحف المغربي | مصدر غير رسمي، ولا يوجد ترخيص موثق لإعادة النشر. الصور مضمّنة مع مرجع المصدر؛ راجع الحقوق قبل إعادة الاستخدام. |
 | [المصحف المحمدي الرسمي](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3) | مرجع تعريفي بطبعة ورش | إحالة للطبعة فقط، وليست مصدر الصور المحلية. |
 | [مجمع الملك فهد](https://qurancomplex.gov.sa/mushaf-printing) | صور مصحف المدينة ١٤٤١هـ | استُخدم أرشيف رسمي مؤرشف. بصمة SHA-256 للأرشيف: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`. |
 | [Quran.com](https://quran.com/) و[quran-meta](https://www.npmjs.com/package/quran-meta) | نص حفص وأسماء السور ومواضع الصفحات والروايات | بيانات مشروع، وليست بديلًا عن صورة المصحف. |
@@ -386,7 +386,7 @@ gh repo create REPOSITORY --public --source=. --remote=origin --push
 ### حدود المشروع
 
 - ليس اعتمادًا علميًا نهائيًا للمصحف أو القراءات أو التفاسير.
-- صور ورش المحلية بلا ترخيص إعادة نشر موثق؛ لا تُضمّنها في مستودع عام قبل التحقق.
+- صور ورش المحلية مضمّنة مع مرجع المصدر، لكن ترخيص إعادة نشرها غير موثق؛ راجع الحقوق قبل إعادة الاستخدام أو النشر المستقل.
 - تغطية تسجيلات ابن كثير جزئية، ولا تدّعي مزامنة لحظية لكل آية.
 - التفسير يعتمد على نتيجة الشاملة؛ صحة المطابقة النهائية مسؤولية المصدر.
 - الحالة المشتركة عامة لكل الزوار في وضع PostgreSQL، ولا توجد حسابات أو خصوصية لكل مستخدم.
@@ -423,7 +423,7 @@ The app displays the mushaf as page images instead of reconstructing the calligr
 This is a development project, not a scholarly certification of Quran editions, recitations, or tafsir references. It does not generate a substitute explanation when no verified source result is available.
 
 > [!IMPORTANT]
-> **Mushaf page scans are not included in this repository.** Redistribution permission for the local Warsh scans has not been verified. Add properly licensed images under `public/pages/` (Warsh) and `public/pages-madani/` (Hafs). The app still runs without PostgreSQL, but it needs those images to display the mushaf.
+> **Mushaf page scans are included in this repository with their source references.** Their presence does not confirm redistribution permission, especially for the Warsh scans; review the “Data and sources” section before independent reuse or publication. The images work directly in local reader mode, and PostgreSQL remains optional.
 >
 > **Image source reference:** Local Warsh scans come from [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) (unofficial source; redistribution permission is not documented), with the [Official Mohammadi Mushaf](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3) as the edition reference. Madani 1441 H scans come from [King Fahd Complex](https://qurancomplex.gov.sa/mushaf-printing) via the [archived official package](https://web.archive.org/web/20250402234555id_/https://dm.qurancomplex.gov.sa/Download/1441-AI-hafs.zip), SHA-256: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`.
 
@@ -650,8 +650,8 @@ A successful tafsir response typically includes `found`, `title`, `author`, `tex
 ├─ public/app.js             # Navigation, recitation, tracking, tafsir, speech
 ├─ public/tafsir-speech.js   # Tafsir parsing and speech-plan construction
 ├─ public/styles.css         # Responsive design, light/dark themes
-├─ public/pages/             # Warsh page scans — not committed
-├─ public/pages-madani/      # Hafs page scans — not committed
+├─ public/pages/             # Warsh page scans — included with source reference
+├─ public/pages-madani/      # Hafs page scans — included with source reference
 ├─ scripts/                  # Data, image, database, and test helpers
 ├─ test/                     # node:test regression tests
 ├─ Dockerfile
@@ -664,7 +664,7 @@ A successful tafsir response typically includes `found`, `title`, `author`, `tex
 
 | Source | Use | Notes |
 |---|---|---|
-| Warsh page scans from [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) | Maghribi mushaf pages | Unofficial source; redistribution permission is not documented. Images are not committed. |
+| Warsh page scans from [Zizwar/mushaf-site](https://github.com/Zizwar/mushaf-site/tree/master/fahres/page/images/muhammadi) | Maghribi mushaf pages | Unofficial source; redistribution permission is not documented. Images are included with their source reference; review the rights before reuse. |
 | [Official Mohammadi Mushaf reference](https://almoshaf-almohammadi.ma/masahif/almshf-almhmdy-alshryf-brwayt-wrsh-3) | Warsh edition reference | Reference only; not the source of the local scans. |
 | [King Fahd Complex](https://qurancomplex.gov.sa/mushaf-printing) | Madani 1441 H page scans | Built from an archived official package. Archive SHA-256: `280c5d71ca16aaeeb3a343be1b92c76fa6df71d0671e202c026fde12402d9eef`. |
 | [Quran.com](https://quran.com/) and [quran-meta](https://www.npmjs.com/package/quran-meta) | Hafs text, surah names, page and edition mappings | Structured data, not a replacement for the page image. |
@@ -698,7 +698,7 @@ Override the server URL with `BASE_URL` when needed.
 
 ### Publishing to GitHub
 
-After adding properly licensed page images and reviewing untracked files:
+After confirming the page image source references and reviewing untracked files:
 
 ```bash
 git status
@@ -718,8 +718,7 @@ gh repo create REPOSITORY --public --source=. --remote=origin --push
 Before publishing:
 
 - Confirm `.env` and `.env.docker` are not tracked and contain no real credentials.
-- Add page images you have the right to publish, or leave them out and document that clearly.
-- Review the rights for images, fonts, recordings, and tafsir texts. The code license does not grant rights to external assets.
+- Confirm the page images and their source references are included, and review the rights before publishing.
 - Review the rights for images, fonts, recordings, and tafsir texts. The ISC code license does not grant rights to external assets.
 - Run `npm test`.
 - Add a screenshot or logo if desired, but do not reference missing image files.
@@ -727,7 +726,7 @@ Before publishing:
 ### Limitations and license
 
 - Not a scholarly certification of the Quran, recitations, or tafsir.
-- The local Warsh page scans have no documented redistribution license; do not publish them without verification.
+- The local Warsh page scans are included with a source reference, but their redistribution license is not documented; review the rights before independent reuse or publication.
 - Recorded Ibn Kathir coverage is partial and has no verified per-verse internal synchronization.
 - Tafsir correctness depends on the upstream Shamela result.
 - Shared reader state is global in PostgreSQL mode; there are no accounts or private per-user server profiles.
