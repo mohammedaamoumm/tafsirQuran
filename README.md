@@ -64,6 +64,7 @@
 - إعادة المحاولة عند انشغال عمال بحث الشاملة، وإلغاء الطلبات القديمة عند تغيير الآية أو المصدر.
 - تشغيل تسجيلات حقيقية لبعض مقاطع **تفسير ابن كثير** من سلسلة إسلام هاوس، عندما يطابق وصف المقطع السورة ونطاق الآيات صراحةً. التغطية جزئية، والتشغيل يبدأ من بداية المقطع.
 - قراءة نص الشرح بصوت عربي اصطناعي واضح `ar-SA-HamedNeural` عبر `msedge-tts`، مع تشكيل تلقائي بواسطة `ichkil` وتصحيحات نطق ثابتة للعبارات الشائعة مثل «يقول تعالى» و«قال تعالى» و«صلى الله عليه وسلم».
+- مزامنة صوت الشرح مع النص المعروض: تظليل الجملة أو الآية الجارية قراءتها، وعرض تقدّم المقطع، والتمرير التلقائي داخل صندوق التفسير مع إمكانية تعطيل المتابعة.
 - الآيات القرآنية داخل التفسير تُشغّل من **تسجيل القارئ المختار**، لا من الصوت الاصطناعي.
 - التعرف على الاقتباسات القرآنية بين `﴿...﴾` و`{...}` والأقواس، وكذلك الآيات المكتوبة دون علامة اقتباس، ومطابقتها مع نص مبسط من المصحف.
 - دعم الاقتباسات المتعددة والآيات ذات أرقام مدمجة مثل `(٢١)`، وتجاهل بسم الله عند فتح السورة حتى لا تُطابق خطأً مع الفاتحة.
@@ -453,6 +454,7 @@ This is a development project, not a scholarly certification of Quran editions, 
 - Retries when Shamela search workers are busy and cancels stale requests when the verse or source changes.
 - Plays selected real Ibn Kathir commentary recordings from IslamHouse when the item metadata explicitly matches the requested surah and verse range. Coverage is partial, and playback starts at the beginning of the clip.
 - Reads tafsir commentary aloud with `ar-SA-HamedNeural` through `msedge-tts`, with local Arabic diacritization via `ichkil` and fixed pronunciation corrections for common phrases such as “yaqūlu taʿālā”, “qāla taʿālā”, and “ṣallā Allāhu ʿalayhi wa-sallam”.
+- Synchronizes synthetic narration with the displayed tafsir text: the sentence or quoted verse being spoken is highlighted, segment progress is shown, and the reading pane scrolls automatically with a toggle to turn following off.
 - Plays Quran quotations inside tafsir using the **selected reciter**, not synthetic speech.
 - Recognizes quotations in `﴿...﴾`, `{...}`, parentheses, and unmarked Quranic text, then matches them against a simplified Quran text.
 - Handles multi-verse quotations, embedded verse numbers such as `(٢١)`, and basmala-prefixed surah openings without falsely matching Al-Fatiha.
@@ -588,7 +590,7 @@ In PostgreSQL mode the state is shared by all visitors, and the first browser ca
 3. Quran quotations are matched against `data/quran-simple.json` and played using the selected reciter:
    - **Alafasy / Hafs**: one MP3 per verse from EveryAyah.
    - **Al-Koushi / Warsh**: a whole-surah recording from Golden Quran, seeking to the requested verse timing.
-4. The current verse is shown in the tracker, and the page can follow automatically.
+4. While commentary plays, the current sentence is highlighted and scrolled into view; Quran segments highlight the quoted verse and the verse tracker follows the reciter.
 5. Continuous playback advances through verses and surahs until the end or until the user stops it.
 
 Limitations:

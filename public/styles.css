@@ -978,6 +978,18 @@ body.is-dark .book-shadow { background: rgba(0, 0, 0, .42); }
 .tafsir-sources small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.8; }
 .tafsir-sources a { display: inline-block; margin-top: 7px; color: var(--accent-text); font-size: 12.5px; font-weight: 600; line-height: 1.7; }
 .tafsir-text { padding: 14px 3px 6px; color: var(--ink); font: 600 calc(18px * var(--reading-scale))/2.1 var(--font-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tafsir-reading-segment {
+  border-radius: 7px;
+  transition: background-color .2s ease, box-shadow .2s ease, color .2s ease;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  scroll-margin-block: 28px;
+}
+.tafsir-reading-segment.is-reading {
+  color: var(--heading);
+  background: var(--gold-bg);
+  box-shadow: 0 0 0 2px var(--gold-bg), inset 0 -2px 0 var(--gold);
+}
 .tafsir-unavailable { margin: 16px 0; color: var(--gold-strong); text-align: center; font-size: 13.5px; font-weight: 600; line-height: 1.9; }
 
 .recorded-tafsir {
@@ -1025,6 +1037,57 @@ body.is-dark .book-shadow { background: rgba(0, 0, 0, .42); }
 .speech-actions button:hover:not(:disabled) { border-color: var(--gold); background: var(--gold-bg); color: var(--gold-strong); }
 .speech-actions button:first-child:hover:not(:disabled) { color: var(--on-accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); filter: brightness(1.06); }
 .speech-actions button:disabled { opacity: .48; color: var(--subtle); border-color: var(--line); background: var(--surface-tint); cursor: not-allowed; }
+.tafsir-speech-tracker {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--gold-soft);
+  border-radius: 12px;
+  background: var(--gold-bg);
+}
+.tafsir-speech-tracker-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--gold-strong);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.tafsir-speech-tracker-heading span:first-child { flex: 0 0 auto; }
+.tafsir-speech-tracker-heading span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--heading);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tafsir-speech-progress {
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--gold-soft);
+}
+.tafsir-speech-progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gold), var(--gold-strong));
+  transition: width .18s linear;
+}
+.tafsir-follow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tafsir-follow input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .speed-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .speed-control select { min-height: 36px; min-width: 112px; padding-left: 30px; background-position: left 9px center; font-size: 12px; }
 .reading-scale { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 12px; font-weight: 500; }

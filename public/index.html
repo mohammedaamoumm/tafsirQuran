@@ -256,6 +256,19 @@
                 <button id="resumeSpeechButton" type="button" disabled aria-label="استئناف قراءة التفسير">▶ متابعة</button>
                 <button id="stopSpeechButton" type="button" disabled aria-label="إيقاف الصوت">⏹ إيقاف</button>
               </div>
+              <div class="tafsir-speech-tracker" id="tafsirSpeechTracker" hidden>
+                <div class="tafsir-speech-tracker-heading">
+                  <span>يُقرأ الآن</span>
+                  <span id="tafsirSpeechNowText"></span>
+                </div>
+                <div class="tafsir-speech-progress" id="tafsirSpeechProgressBar" role="progressbar" aria-label="تقدم قراءة التفسير" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <span id="tafsirSpeechProgressFill"></span>
+                </div>
+                <label class="tafsir-follow">
+                  <input id="followTafsirSpeechToggle" type="checkbox" checked>
+                  اتبع النص المقروء تلقائيًا
+                </label>
+              </div>
               <label class="speed-control" for="speechRate">
                 سرعة القراءة
                 <select id="speechRate" aria-label="سرعة قراءة التفسير">

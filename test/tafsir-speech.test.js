@@ -221,6 +221,30 @@ test("skips punctuation-only narration chunks around Quran quotes", () => {
   assert.equal(textChunks.some((text) => !/[\p{L}]/u.test(text)), false);
 });
 
+test("attaches source ranges and sentence parts to narration segments for text tracking", () => {
+  const simpleQuran = require("../data/quran-simple.json");
+  const target = getHafsAyah(4, 69);
+  const verse = simpleQuran["4:69"];
+  const text = `يقول تعالى: ${verse} ثم قال تعالى: خاتمة التفسير.`;
+  const plan = buildSpeechPlan(tafsirWithText(text), quran, target, "4:69", simpleQuran);
+  const quranSegment = plan.find((segment) => segment.type === "quran");
+  assert.ok(quranSegment);
+  assert.equal(Number.isInteger(quranSegment.sourceStart), true);
+  assert.ok(text.slice(quranSegment.sourceStart, quranSegment.sourceEnd).includes(verse));
+
+  const textSegments = plan.filter((segment) => segment.type === "text" && segment.parts?.length);
+  assert.ok(textSegments.length >= 2);
+  const first = textSegments.find((segment) => segment.text.includes("يقول تعالى"));
+  assert.ok(first);
+  assert.equal(first.parts[0].sourceStart, text.indexOf("يقول تعالى"));
+  assert.ok(text.slice(first.parts[0].sourceStart, first.parts[0].sourceEnd).includes("يقول تعالى"));
+
+  const last = textSegments.find((segment) => segment.text.includes("خاتمة التفسير"));
+  assert.ok(last);
+  assert.ok(text.slice(last.parts[0].sourceStart, last.parts[0].sourceEnd).includes("خاتمة التفسير"));
+  assert.equal(plan[0].sourceStart, undefined);
+});
+
 test("matches multi-verse quotes with embedded ayah numbers and separators", () => {
   const simpleQuran = require("../data/quran-simple.json");
   const firstWords = simpleQuran["35:27"].split(/\s+/);

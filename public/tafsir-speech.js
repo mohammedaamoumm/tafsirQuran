@@ -612,52 +612,103 @@
       .trim();
   }
 
-  function pushTextChunk(segments, chunk) {
+  function pushTextChunk(segments, chunk, parts = []) {
     const text = String(chunk || "").trim();
     if (!text || !/[\p{L}]/u.test(text)) return;
-    segments.push({ type: "text", text });
+    const segment = { type: "text", text };
+    const rangedParts = parts
+      .filter((part) =>
+        Number.isInteger(part.sourceStart) &&
+        Number.isInteger(part.sourceEnd) &&
+        part.sourceEnd > part.sourceStart
+      )
+      .map((part) => ({
+        text: part.text,
+        sourceStart: part.sourceStart,
+        sourceEnd: part.sourceEnd,
+      }));
+    if (rangedParts.length) {
+      segment.parts = rangedParts;
+      segment.sourceStart = rangedParts[0].sourceStart;
+      segment.sourceEnd = rangedParts[rangedParts.length - 1].sourceEnd;
+    }
+    segments.push(segment);
   }
 
   function appendSentenceChunks(segments, sentence) {
-    const words = sentence.split(/\s+/).filter(Boolean);
+    const words = sentence.text.split(/\s+/).filter(Boolean);
     let chunk = "";
+    const flush = () => {
+      if (!chunk) return;
+      pushTextChunk(
+        segments,
+        chunk,
+        Number.isInteger(sentence.sourceStart) && Number.isInteger(sentence.sourceEnd)
+          ? [{ text: chunk, sourceStart: sentence.sourceStart, sourceEnd: sentence.sourceEnd }]
+          : []
+      );
+      chunk = "";
+    };
     for (const word of words) {
       const next = chunk ? `${chunk} ${word}` : word;
       if (next.length > MAX_TTS_CHARS && chunk) {
-        pushTextChunk(segments, chunk);
+        flush();
         chunk = word;
       } else {
         chunk = next;
       }
     }
-    pushTextChunk(segments, chunk);
+    flush();
   }
 
-  function appendTextSegments(segments, text) {
-    const cleaned = cleanNarrationText(text);
-    if (!cleaned) return;
-    const parts = cleaned.match(/[^.!؟?؛;\n]+[.!؟?؛;]*|\n+/g) || [cleaned];
-    let pending = "";
-    for (const rawPart of parts) {
-      const part = rawPart.replace(/\s+/g, " ").trim();
-      if (!part) continue;
-      if (!pending) {
-        pending = part;
-      } else if (pending.length + part.length + 1 <= MAX_TTS_CHARS) {
-        pending = `${pending} ${part}`;
-      } else {
-        appendSentenceChunks(segments, pending);
-        pending = part;
-      }
+  function getNarrationParts(rawText, sourceOffset) {
+    const parts = [];
+    const pattern = /[^.!؟?؛;\n]+[.!؟?؛;]*|\n+/g;
+    let match;
+    while ((match = pattern.exec(rawText))) {
+      const cleaned = cleanNarrationText(match[0]).replace(/\s+/g, " ").trim();
+      if (!cleaned || !/[\p{L}]/u.test(cleaned)) continue;
+      const hasSource = Number.isInteger(sourceOffset);
+      parts.push({
+        text: cleaned,
+        sourceStart: hasSource ? sourceOffset + match.index : null,
+        sourceEnd: hasSource ? sourceOffset + match.index + match[0].length : null,
+      });
     }
-    if (pending) appendSentenceChunks(segments, pending);
+    return parts;
   }
 
-  function appendNarrationWithVerses(segments, rawText, context) {
+  function appendTextSegments(segments, text, sourceOffset = null) {
+    if (!text) return;
+    const parts = getNarrationParts(text, sourceOffset);
+    if (!parts.length) return;
+    let pending = [];
+    let pendingLength = 0;
+    const flush = () => {
+      if (!pending.length) return;
+      pushTextChunk(segments, pending.map((part) => part.text).join(" "), pending);
+      pending = [];
+      pendingLength = 0;
+    };
+    for (const part of parts) {
+      if (part.text.length > MAX_TTS_CHARS) {
+        flush();
+        appendSentenceChunks(segments, part);
+        continue;
+      }
+      const nextLength = pendingLength ? pendingLength + 1 + part.text.length : part.text.length;
+      if (nextLength > MAX_TTS_CHARS) flush();
+      pending.push(part);
+      pendingLength = pendingLength ? pendingLength + 1 + part.text.length : part.text.length;
+    }
+    flush();
+  }
+
+  function appendNarrationWithVerses(segments, rawText, context, sourceOffset = null) {
     if (!rawText) return;
     const tokens = tokenizeForVerseDetection(rawText);
     if (!tokens.length) {
-      appendTextSegments(segments, rawText);
+      appendTextSegments(segments, rawText, sourceOffset);
       return;
     }
     const matches = [];
@@ -672,7 +723,7 @@
       tokenIndex += match.words.length;
     }
     if (!matches.length) {
-      appendTextSegments(segments, rawText);
+      appendTextSegments(segments, rawText, sourceOffset);
       return;
     }
 
@@ -680,11 +731,30 @@
     for (const { tokenIndex: startIndex, match } of matches) {
       const rawStart = tokens[startIndex].rawStart;
       const rawEnd = tokens[startIndex + match.words.length - 1].rawEnd;
-      if (rawStart > cursor) appendTextSegments(segments, rawText.slice(cursor, rawStart));
-      for (const key of match.keys) segments.push({ type: "quran", key });
+      if (rawStart > cursor) {
+        appendTextSegments(
+          segments,
+          rawText.slice(cursor, rawStart),
+          Number.isInteger(sourceOffset) ? sourceOffset + cursor : null
+        );
+      }
+      for (const key of match.keys) {
+        const segment = { type: "quran", key };
+        if (Number.isInteger(sourceOffset)) {
+          segment.sourceStart = sourceOffset + rawStart;
+          segment.sourceEnd = sourceOffset + rawEnd;
+        }
+        segments.push(segment);
+      }
       cursor = rawEnd;
     }
-    if (cursor < rawText.length) appendTextSegments(segments, rawText.slice(cursor));
+    if (cursor < rawText.length) {
+      appendTextSegments(
+        segments,
+        rawText.slice(cursor),
+        Number.isInteger(sourceOffset) ? sourceOffset + cursor : null
+      );
+    }
   }
 
   function findLongRecordMatch(index, tokens, tokenIndex) {
@@ -704,13 +774,20 @@
     let cursor = 0;
     for (const span of spans) {
       if (span.start < cursor) continue;
-      appendNarrationWithVerses(segments, text.slice(cursor, span.start), context);
+      appendNarrationWithVerses(segments, text.slice(cursor, span.start), context, cursor);
       if (span.kind === "quran") {
-        for (const key of span.keys) segments.push({ type: "quran", key });
+        for (const key of span.keys) {
+          segments.push({
+            type: "quran",
+            key,
+            sourceStart: span.start,
+            sourceEnd: span.end,
+          });
+        }
       }
       cursor = span.end;
     }
-    appendNarrationWithVerses(segments, text.slice(cursor), context);
+    appendNarrationWithVerses(segments, text.slice(cursor), context, cursor);
     return segments;
   }
 

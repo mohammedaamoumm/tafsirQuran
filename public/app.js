@@ -30,7 +30,9 @@
       "loadRecordedTafsirButton", "recordedTafsirAudioStatus", "recordedTafsirAudio",
       "recordedTafsirSource", "recordedTafsirFileSource",
       "pauseSpeechButton", "resumeSpeechButton", "stopSpeechButton", "speechRate",
-      "speechVoiceNote", "tafsirRecitationSource",
+      "speechVoiceNote", "tafsirRecitationSource", "tafsirSpeechTracker",
+      "tafsirSpeechNowText", "tafsirSpeechProgressBar", "tafsirSpeechProgressFill",
+      "followTafsirSpeechToggle",
       "fontDownButton", "fontUpButton", "themeButton", "themeLabel", "methodButton",
       "methodButtonBottom", "methodDialog", "sourcesButton",
       "sourcesButtonBottom", "sourcesDialog", "readingOptionsButton",
@@ -84,6 +86,9 @@
   let tafsirSpeechObjectUrl = null;
   let activeTafsirSpeechSegment = null;
   let advancingTafsirSpeech = false;
+  let tafsirSpeechRanges = [];
+  let tafsirSpeechActiveRangeId = null;
+  let tafsirSpeechActivePartIndex = -1;
   let recordedTafsirRequestController = null;
   let recordedTafsirRequestId = 0;
   let recordedTafsirDetails = null;
@@ -1364,6 +1369,197 @@
     elements.stopSpeechButton.disabled = !tafsirSpeechActive && !tafsirSpeechPreparing;
   }
 
+  function tafsirRangeId(start, end) {
+    return `${start}:${end}`;
+  }
+
+  function collectTafsirSpeechRanges(segments) {
+    const ranges = new Map();
+    const addRange = (target, start, end) => {
+      if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) return null;
+      const id = tafsirRangeId(start, end);
+      target.sourceRangeId = id;
+      if (!ranges.has(id)) ranges.set(id, { id, start, end });
+      return id;
+    };
+    for (const segment of segments) {
+      if (segment.type === "text" && Array.isArray(segment.parts) && segment.parts.length) {
+        for (const part of segment.parts) {
+          addRange(part, part.sourceStart, part.sourceEnd);
+        }
+      } else {
+        addRange(segment, segment.sourceStart, segment.sourceEnd);
+      }
+    }
+    return [...ranges.values()].sort((first, second) =>
+      first.start - second.start || first.end - second.end
+    );
+  }
+
+  function renderTafsirSpeechText(container, text, ranges) {
+    if (!container) return;
+    if (!ranges.length) {
+      container.textContent = text;
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const range of ranges) {
+      const start = Math.max(0, Math.min(text.length, range.start));
+      const end = Math.max(start, Math.min(text.length, range.end));
+      if (end <= start || start < cursor) continue;
+      if (start > cursor) fragment.append(document.createTextNode(text.slice(cursor, start)));
+      const span = document.createElement("span");
+      span.className = "tafsir-reading-segment";
+      span.dataset.tafsirRangeId = range.id;
+      span.textContent = text.slice(start, end);
+      fragment.append(span);
+      cursor = end;
+    }
+    if (cursor < text.length) fragment.append(document.createTextNode(text.slice(cursor)));
+    container.replaceChildren(fragment);
+  }
+
+  function applyTafsirSpeechRanges(segments) {
+    tafsirSpeechRanges = collectTafsirSpeechRanges(segments);
+    if (!loadedTafsir?.found || typeof loadedTafsir.text !== "string") return;
+    renderTafsirSpeechText(
+      elements.tafsirResult.querySelector(".tafsir-text"),
+      loadedTafsir.text,
+      tafsirSpeechRanges
+    );
+    if (elements.tafsirDialog.open) {
+      renderTafsirSpeechText(
+        elements.tafsirDialogContent.querySelector(".tafsir-text"),
+        loadedTafsir.text,
+        tafsirSpeechRanges
+      );
+    }
+  }
+
+  function findTafsirRangeElement(rangeId, preferDialog) {
+    const matches = Array.from(document.querySelectorAll(".tafsir-reading-segment"))
+      .filter((element) => element.dataset.tafsirRangeId === rangeId);
+    if (!matches.length) return null;
+    if (preferDialog) {
+      return matches.find((element) => element.closest(".tafsir-dialog-content")) || null;
+    }
+    return matches.find((element) => element.closest(".tafsir-result")) || matches[0];
+  }
+
+  function scrollTafsirSegmentIntoView(element) {
+    if (!element) return;
+    const container = element.closest(".tafsir-dialog-content") ||
+      element.closest(".tafsir-result");
+    if (!container) return;
+    const containerRect = container.getBoundingClientRect();
+    const elementRect = element.getBoundingClientRect();
+    const margin = 18;
+    if (elementRect.top >= containerRect.top + margin &&
+        elementRect.bottom <= containerRect.bottom - margin) {
+      return;
+    }
+    const targetTop = container.scrollTop +
+      (elementRect.top - containerRect.top) -
+      Math.max(margin, container.clientHeight * 0.28);
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+  }
+
+  function setTafsirSpeechHighlight(rangeId, snippet = null, force = false) {
+    if (snippet !== null) {
+      const normalized = String(snippet || "").replace(/\s+/g, " ").trim();
+      const displayText = normalized.length > 90 ? `${normalized.slice(0, 88)}…` : normalized;
+      if (elements.tafsirSpeechNowText.textContent !== displayText) {
+        elements.tafsirSpeechNowText.textContent = displayText;
+      }
+    }
+    const nextRangeId = rangeId || null;
+    if (!force && nextRangeId === tafsirSpeechActiveRangeId) return;
+    document.querySelectorAll(".tafsir-reading-segment.is-reading").forEach((element) => {
+      element.classList.remove("is-reading");
+      element.removeAttribute("aria-current");
+    });
+    if (nextRangeId) {
+      document.querySelectorAll(".tafsir-reading-segment").forEach((element) => {
+        if (element.dataset.tafsirRangeId === nextRangeId) {
+          element.classList.add("is-reading");
+          element.setAttribute("aria-current", "true");
+        }
+      });
+      if (elements.followTafsirSpeechToggle.checked) {
+        const target = findTafsirRangeElement(nextRangeId, elements.tafsirDialog.open);
+        scrollTafsirSegmentIntoView(target);
+      }
+    }
+    tafsirSpeechActiveRangeId = nextRangeId;
+  }
+
+  function setTafsirSpeechProgress(fraction) {
+    const value = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
+    const percent = Math.round(value * 100);
+    elements.tafsirSpeechProgressFill.style.width = `${percent}%`;
+    elements.tafsirSpeechProgressBar.setAttribute("aria-valuenow", String(percent));
+  }
+
+  function clearTafsirSpeechTracking() {
+    document.querySelectorAll(".tafsir-reading-segment.is-reading").forEach((element) => {
+      element.classList.remove("is-reading");
+      element.removeAttribute("aria-current");
+    });
+    tafsirSpeechRanges = [];
+    tafsirSpeechActiveRangeId = null;
+    tafsirSpeechActivePartIndex = -1;
+    elements.tafsirSpeechTracker.hidden = true;
+    elements.tafsirSpeechNowText.textContent = "";
+    setTafsirSpeechProgress(0);
+  }
+
+  function updateTafsirSpeechTracking() {
+    if (!tafsirSpeechActive || !activeTafsirSpeechSegment) return;
+    const segment = activeTafsirSpeechSegment;
+    const audio = elements.audioPlayer;
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    let fraction = duration ? Math.min(1, Math.max(0, audio.currentTime / duration)) : 0;
+    if (segment.type === "quran" &&
+        Number.isFinite(segment.startSeconds) &&
+        Number.isFinite(segment.endSeconds) &&
+        segment.endSeconds > segment.startSeconds) {
+      fraction = Math.min(1, Math.max(0,
+        (audio.currentTime - segment.startSeconds) / (segment.endSeconds - segment.startSeconds)
+      ));
+    }
+    setTafsirSpeechProgress(fraction);
+    if (segment.type === "quran") {
+      tafsirSpeechActivePartIndex = -1;
+      setTafsirSpeechHighlight(
+        segment.sourceRangeId || null,
+        `تلاوة الآية ${segment.key.replace(":", "، ")}`
+      );
+      return;
+    }
+    const parts = Array.isArray(segment.parts)
+      ? segment.parts.filter((part) => part.sourceRangeId)
+      : [];
+    if (!parts.length) {
+      setTafsirSpeechHighlight(null, segment.text);
+      return;
+    }
+    const totalWeight = parts.reduce((sum, part) => sum + Math.max(1, part.text.length), 0);
+    const target = fraction * totalWeight;
+    let activeIndex = parts.length - 1;
+    let accumulated = 0;
+    for (let index = 0; index < parts.length; index += 1) {
+      const weight = Math.max(1, parts[index].text.length);
+      if (target < accumulated + weight) {
+        activeIndex = index;
+        break;
+      }
+      accumulated += weight;
+    }
+    tafsirSpeechActivePartIndex = activeIndex;
+    setTafsirSpeechHighlight(parts[activeIndex].sourceRangeId, parts[activeIndex].text);
+  }
+
   function releaseTafsirSpeechObjectUrl() {
     if (!tafsirSpeechObjectUrl) return;
     if (elements.audioPlayer.src === tafsirSpeechObjectUrl) {
@@ -1393,6 +1589,7 @@
     tafsirSpeechPreparing = false;
     activeTafsirSpeechSegment = null;
     advancingTafsirSpeech = false;
+    clearTafsirSpeechTracking();
     setSpeechControls(Boolean(loadedTafsir));
     updateRecitationButtons();
     if (report && wasActive) showStatus("أُوقفت القراءة الصوتية للتفسير.");
@@ -1487,6 +1684,7 @@
     tafsirSpeechPreparing = false;
     activeTafsirSpeechSegment = null;
     advancingTafsirSpeech = false;
+    clearTafsirSpeechTracking();
     setSpeechControls(Boolean(loadedTafsir));
     updateRecitationButtons();
     showStatus("اكتملت القراءة الصوتية للتفسير.");
@@ -1569,6 +1767,8 @@
       elements.audioPlayer.playbackRate = segment.type === "text"
         ? Number(elements.speechRate.value)
         : 1;
+      tafsirSpeechActivePartIndex = -1;
+      updateTafsirSpeechTracking();
       await elements.audioPlayer.play();
       advancingTafsirSpeech = false;
       setSpeechControls(Boolean(loadedTafsir));
@@ -1646,6 +1846,9 @@
       ...Array.from(elements.tafsirResult.children, (node) => node.cloneNode(true))
     );
     elements.tafsirDialog.showModal();
+    if (tafsirSpeechActive && tafsirSpeechActiveRangeId) {
+      setTafsirSpeechHighlight(tafsirSpeechActiveRangeId, null, true);
+    }
   }
 
   async function loadRecordedTafsirAudio({ autoPlay = true } = {}) {
@@ -1749,6 +1952,7 @@
   }
 
   function displayTafsir(result) {
+    clearTafsirSpeechTracking();
     elements.tafsirResult.setAttribute("aria-busy", "false");
     if (!result.found) {
       loadedTafsir = null;
@@ -1895,6 +2099,9 @@
       const queue = await prepareTafsirSpeechSegments(plan, controller.signal);
       if (sequence !== tafsirSpeechSequence) return;
       tafsirSpeechRequestController = null;
+      applyTafsirSpeechRanges(queue);
+      elements.tafsirSpeechTracker.hidden = false;
+      setTafsirSpeechProgress(0);
       tafsirSpeechQueue = queue;
       tafsirSpeechIndex = 0;
       tafsirSpeechPreparing = false;
@@ -2011,7 +2218,10 @@
     elements.audioPlayer.addEventListener("play", () => {
       renderHotspots();
       updateRecitationButtons();
-      if (tafsirSpeechActive) setSpeechControls(Boolean(loadedTafsir));
+      if (tafsirSpeechActive) {
+        setSpeechControls(Boolean(loadedTafsir));
+        updateTafsirSpeechTracking();
+      }
     });
     elements.audioPlayer.addEventListener("pause", () => {
       renderHotspots();
@@ -2024,6 +2234,7 @@
       } else if (audioQueue.length && Number.isFinite(elements.audioPlayer.duration)) {
         setRecitationProgress(elements.audioPlayer.currentTime / elements.audioPlayer.duration);
       }
+      if (tafsirSpeechActive) updateTafsirSpeechTracking();
       const segment = activeTafsirSpeechSegment;
       if (!tafsirSpeechActive || segment?.type !== "quran" ||
           segment.endSeconds === null || segment.endSeconds === undefined) return;
@@ -2128,6 +2339,13 @@
       elements.audioPlayer.play().catch((error) => failTafsirSpeech(error, tafsirSpeechSequence));
     });
     elements.stopSpeechButton.addEventListener("click", () => stopTafsirSpeech(true));
+    elements.followTafsirSpeechToggle.addEventListener("change", () => {
+      if (!elements.followTafsirSpeechToggle.checked || !tafsirSpeechActive) return;
+      updateTafsirSpeechTracking();
+      if (tafsirSpeechActiveRangeId) {
+        setTafsirSpeechHighlight(tafsirSpeechActiveRangeId, null, true);
+      }
+    });
     elements.speechRate.addEventListener("change", () => {
       if (tafsirSpeechActive && activeTafsirSpeechSegment?.type === "text") {
         elements.audioPlayer.playbackRate = Number(elements.speechRate.value);
