@@ -90,6 +90,26 @@
 - اتصال بالإنترنت للتلاوات، وتفسير الشاملة، وبيانات إسلام هاوس، وتوقيتات المصحف الذهبي، وتوليد الصوت.
 - صور صفحات المصحف في المسارين المذكورين أعلاه.
 
+#### تشغيل بنقرة واحدة على Windows
+
+انقر نقرًا مزدوجًا على `Start-TafsirQuran.cmd` في جذر المشروع. يتحقق المشغّل من توفر Node.js 20 أو أحدث (ويحاول تثبيت إصدار LTS تلقائيًا عبر `winget` عند غيابه)، ويثبّت اعتماديات npm عند أول تشغيل أو بعد تغيّر `package.json` أو `package-lock.json`، ثم يشغّل الخادم المحلي على المنفذ 3000 ويفتح `http://localhost:3000` تلقائيًا في المتصفح. إذا كان التطبيق يعمل مسبقًا على المنفذ نفسه اكتفى المشغّل بفتحه، وإن كان المنفذ مشغولًا ببرنامج آخر أظهر رسالة واضحة. لا يحتاج هذا الوضع إلى Docker أو PostgreSQL، ويستخدم `data/quran.json` وتخزين المتصفح المحلي.
+
+يمكن تشغيل المشغّل مباشرة من PowerShell أيضًا:
+
+```powershell
+.\Start-TafsirQuran.ps1
+.\Start-TafsirQuran.ps1 -NoBrowser
+.\Start-TafsirQuran.ps1 -Port 3010
+.\Start-TafsirQuran.ps1 -DatabaseUrl "postgresql://USER:PASSWORD@localhost:5432/tafsirquran"
+.\Start-TafsirQuran.ps1 -UseDocker
+```
+
+أوقف الخادم المحلي بـ`Ctrl+C` في النافذة أو بإغلاقها. يستدعي خيار `-UseDocker` السكربت `scripts\setup-postgres.ps1` لتشغيل Docker Compose مع PostgreSQL على المنفذ 3001 افتراضيًا. إذا منعت سياسة التنفيذ تشغيل ملف `.ps1` مباشرة فاستخدم `Start-TafsirQuran.cmd` أو:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-TafsirQuran.ps1
+```
+
 #### ١. تشغيل محلي بدون PostgreSQL
 
 هذا هو أسرع طريق، ويستخدم المصحف المحلي وحالة المتصفح:
@@ -272,6 +292,8 @@ curl "http://localhost:3000/api/tafsir?s=2&a=255&source=ibn-kathir"
 │  ├─ init-db.js             # تهيئة قاعدة البيانات
 │  ├─ check-tafsir-live.js   # اختبار حي للشاملة
 │  └─ setup-postgres.ps1     # تشغيل Docker على Windows
+├─ Start-TafsirQuran.cmd      # تشغيل بنقرة واحدة على Windows
+├─ Start-TafsirQuran.ps1      # مشغّل PowerShell مع الإعداد التلقائي
 ├─ test/                     # اختبارات node:test
 ├─ Dockerfile
 ├─ docker-compose.yml
@@ -482,6 +504,26 @@ This is a development project, not a scholarly certification of Quran editions, 
 - Internet access for recitations, Shamela tafsir, IslamHouse metadata, Golden Quran timings, and speech generation.
 - Mushaf page images in the two directories described above.
 
+#### One-click launch on Windows
+
+Double-click `Start-TafsirQuran.cmd` in the project root. The PowerShell launcher checks for Node.js 20+ (and tries to install the current LTS release through `winget` when it is missing), installs npm dependencies on first run or after `package.json`/`package-lock.json` changes, starts the local server on port 3000, and opens `http://localhost:3000` automatically in the default browser. If the app is already running on that port it simply opens it; if another program owns the port it shows a clear message. This mode needs neither Docker nor PostgreSQL and uses `data/quran.json` plus browser `localStorage`.
+
+You can also run the launcher directly from PowerShell:
+
+```powershell
+.\Start-TafsirQuran.ps1
+.\Start-TafsirQuran.ps1 -NoBrowser
+.\Start-TafsirQuran.ps1 -Port 3010
+.\Start-TafsirQuran.ps1 -DatabaseUrl "postgresql://USER:PASSWORD@localhost:5432/tafsirquran"
+.\Start-TafsirQuran.ps1 -UseDocker
+```
+
+Stop the local server with `Ctrl+C` in its window or by closing the window. `-UseDocker` delegates to `scripts\setup-postgres.ps1`, starting the Docker Compose stack with PostgreSQL on port 3001 by default. If execution policy blocks the `.ps1` directly, use `Start-TafsirQuran.cmd` or:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-TafsirQuran.ps1
+```
+
 #### 1. Run locally without PostgreSQL
 
 ```bash
@@ -652,6 +694,8 @@ A successful tafsir response typically includes `found`, `title`, `author`, `tex
 ├─ public/styles.css         # Responsive design, light/dark themes
 ├─ public/pages/             # Warsh page scans — included with source reference
 ├─ public/pages-madani/      # Hafs page scans — included with source reference
+├─ Start-TafsirQuran.cmd      # One-click Windows launcher
+├─ Start-TafsirQuran.ps1      # PowerShell launcher with automatic setup
 ├─ scripts/                  # Data, image, database, and test helpers
 ├─ test/                     # node:test regression tests
 ├─ Dockerfile
