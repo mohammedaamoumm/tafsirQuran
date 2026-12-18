@@ -834,13 +834,21 @@ function parseGoldenQuranTimingPage(html, surah) {
     previousTime = row[1];
   }
 
+  // Golden Quran publishes each row as [ayahNumber, endTime]. Convert the
+  // cumulative end markers into verse start markers so the reader tracks the
+  // audio that is currently playing instead of the verse that just finished.
+  const normalizedTimings = timings.map((row, index) => [
+    row[0],
+    index === 0 ? 0 : timings[index - 1][1],
+  ]);
+
   return {
     surah,
     reciterId: goldenQuranReciterId,
     reciterName: "العيون الكوشي",
     audioUrl,
     sourceUrl: `${goldenQuranBase}/reciters/${goldenQuranReciterId}/`,
-    timings,
+    timings: normalizedTimings,
   };
 }
 
@@ -852,7 +860,7 @@ async function getAlKouchiTimings(surah) {
   if (pending) return pending;
 
   const request = (async () => {
-    const cacheKey = `goldenquran:timings:${surah}`;
+    const cacheKey = `goldenquran:timings:v2:${surah}`;
     const persistedTimings = await getPersistentCache(cacheKey, 10 * 60 * 1000);
     if (persistedTimings) return persistedTimings;
 

@@ -363,6 +363,14 @@
     return `${getSurah(surahNumber)?.name || "سورة"} · ${toArabicDigits(surahNumber)}:${toArabicDigits(ayahNumber)}`;
   }
 
+  function referenceForReaderHafsKey(key) {
+    if (edition === "madani-hafs") return referenceForHafsKey(key);
+    const ayah = getAyahForHafsKey(key);
+    return ayah
+      ? referenceForHafsKey(`${ayah.s}:${ayah.a}`)
+      : referenceForHafsKey(key);
+  }
+
   function currentPageLabel(pageNumber) {
     const surahNames = [...new Set(
       getPageAyahs(pageNumber).map((ayah) => getSurah(ayah.s)?.name).filter(Boolean)
@@ -1118,14 +1126,28 @@
       audio.pause();
       wholeSurahPlayback = false;
       wholeSurahTimings = [];
+      wholeSurahNumber = null;
+      continuousQuranPlayback = false;
+      continuousSurahQueue = [];
+      continuousSurahIndex = 0;
       clearRecitationTracker();
+      updateRecitationButtons();
       showStatus("تعذر مطابقة توقيت التلاوة مع آيات المصحف.", true);
       return;
     }
 
-    const end = wholeSurahTimings[timingIndex + 1]?.[1] ?? audio.duration;
-    const progress = Number.isFinite(end) && end > start
-      ? (audio.currentTime - start) / (end - start)
+    let progressStart = start;
+    let progressEnd = wholeSurahTimings[timingIndex + 1]?.[1] ?? audio.duration;
+    if (edition !== "madani-hafs" && ayah.hafs.start !== ayah.hafs.end) {
+      const firstIndex = wholeSurahTimings.findIndex((row) => row[0] === ayah.hafs.start);
+      const lastIndex = wholeSurahTimings.findIndex((row) => row[0] === ayah.hafs.end);
+      if (firstIndex >= 0 && lastIndex >= 0) {
+        progressStart = wholeSurahTimings[firstIndex][1];
+        progressEnd = wholeSurahTimings[lastIndex + 1]?.[1] ?? audio.duration;
+      }
+    }
+    const progress = Number.isFinite(progressEnd) && progressEnd > progressStart
+      ? (audio.currentTime - progressStart) / (progressEnd - progressStart)
       : 0;
     updateRecitationTracker(ayah, key, progress);
   }
@@ -1134,6 +1156,7 @@
     stopTafsirSpeech(false);
     if (recitationRequestController) recitationRequestController.abort();
     recitationRequestController = null;
+    elements.recordedTafsirAudio.pause();
     wholeSurahPlayback = false;
     wholeSurahTimings = [];
     wholeSurahNumber = null;
@@ -1163,6 +1186,7 @@
     stopTafsirSpeech(false);
     if (recitationRequestController) recitationRequestController.abort();
     recitationRequestController = null;
+    elements.recordedTafsirAudio.pause();
     wholeSurahPlayback = false;
     wholeSurahTimings = [];
     wholeSurahNumber = null;
@@ -1263,6 +1287,7 @@
 
   async function startAlKouchiSurah(surah, options = {}) {
     if (recitationRequestController) recitationRequestController.abort();
+    elements.recordedTafsirAudio.pause();
     const controller = new AbortController();
     recitationRequestController = controller;
     wholeSurahPlayback = false;
@@ -1347,11 +1372,11 @@
     if (!segment) {
       const wasContinuous = continuousQuranPlayback;
       audioQueue = [];
+      audioQueueIndex = 0;
       continuousQuranPlayback = false;
       continuousSurahQueue = [];
       continuousSurahIndex = 0;
-      setRecitationProgress(1);
-      updateBookRecitationPlaybackState();
+      clearRecitationTracker();
       updateRecitationButtons();
       showStatus(wasContinuous ? "اكتملت تلاوة القرآن الكريم كاملًا." : "انتهت التلاوة.");
       return;
@@ -1378,9 +1403,11 @@
         if (error.name === "AbortError") return;
         console.error("Audio playback failed:", error);
         audioQueue = [];
+        audioQueueIndex = 0;
         continuousQuranPlayback = false;
         continuousSurahQueue = [];
         continuousSurahIndex = 0;
+        clearRecitationTracker();
         updateRecitationButtons();
         showStatus("تعذر تشغيل التلاوة. تحقق من اتصال الإنترنت أو إعدادات الصوت.", true);
       });
@@ -1601,7 +1628,7 @@
       tafsirSpeechActivePartIndex = -1;
       setTafsirSpeechHighlight(
         segment.sourceRangeId || null,
-        `تلاوة الآية ${segment.key.replace(":", "، ")}`
+        `تلاوة ${referenceForReaderHafsKey(segment.key)}`
       );
       return;
     }
@@ -1841,7 +1868,7 @@
       advancingTafsirSpeech = false;
       setSpeechControls(Boolean(loadedTafsir));
       if (segment.type === "quran") {
-        showStatus(`تُتلى الآية ${segment.key.replace(":", "، ")} بصوت القارئ المختار.`);
+        showStatus(`تُتلى آية ${referenceForReaderHafsKey(segment.key)} بصوت القارئ المختار.`);
       } else {
         showStatus("يُقرأ نص التفسير بصوت عربي اصطناعي واضح.");
       }
@@ -2337,14 +2364,12 @@
           continuousQuranPlayback = false;
           continuousSurahQueue = [];
           continuousSurahIndex = 0;
-          setRecitationProgress(1);
-          updateBookRecitationPlaybackState();
+          clearRecitationTracker();
           updateRecitationButtons();
           showStatus("اكتملت تلاوة القرآن الكريم كاملًا.");
           return;
         }
-        setRecitationProgress(1);
-        updateBookRecitationPlaybackState();
+        clearRecitationTracker();
         updateRecitationButtons();
         showStatus("انتهت تلاوة السورة.");
         return;

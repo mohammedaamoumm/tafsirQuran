@@ -313,19 +313,28 @@ test("narrates unmatched non-Quran brace quotes while stopping on Quran-like one
 });
 
 test("validates the selected reader's audio identity and complete verse timings", () => {
-  const timings = Array.from({ length: 7 }, (_unused, index) => [index + 1, index * 3.5]);
-  const html = `<script>window.PLAYER = { audioUrl: "https://cdn.goldenquran.org/recitations/91-1.mp3", surahNumber: 1 };</script><script id="ayah-timings" type="application/json">${JSON.stringify(timings)}</script>`;
+  const endTimings = Array.from({ length: 7 }, (_unused, index) => [index + 1, (index + 1) * 3.5]);
+  const html = `<script>window.PLAYER = { audioUrl: "https://cdn.goldenquran.org/recitations/91-1.mp3", surahNumber: 1 };</script><script id="ayah-timings" type="application/json">${JSON.stringify(endTimings)}</script>`;
 
   const result = parseGoldenQuranTimingPage(html, 1);
 
   assert.equal(result.audioUrl, "https://cdn.goldenquran.org/recitations/91-1.mp3");
   assert.equal(result.timings.length, 7);
+  assert.deepEqual(result.timings, [
+    [1, 0],
+    [2, 3.5],
+    [3, 7],
+    [4, 10.5],
+    [5, 14],
+    [6, 17.5],
+    [7, 21],
+  ]);
   assert.throws(
     () => parseGoldenQuranTimingPage(html.replace("91-1.mp3", "341-1.mp3"), 1),
     /لم يطابق مصدر التوقيت/
   );
   assert.throws(
-    () => parseGoldenQuranTimingPage(html.replace(JSON.stringify(timings), "[]"), 1),
+    () => parseGoldenQuranTimingPage(html.replace(JSON.stringify(endTimings), "[]"), 1),
     /غير مكتملة/
   );
 });
