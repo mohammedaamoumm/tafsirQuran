@@ -163,7 +163,7 @@
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ updates }),
       });
-      result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+      const result = await response.json();
       if (!response.ok && result.storage === "browser") {
         readerStorageMode = "browser";
         const allPendingUpdates = Object.assign(Object.create(null), updates, pendingStateUpdates);
@@ -225,7 +225,7 @@
 
   async function loadSharedReaderState() {
     const response = await fetch("/api/reader-state");
-    result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+    const result = await response.json();
     if (!response.ok) throw new Error(result.error || "تعذر تحميل بيانات القراءة المشتركة.");
     let state = result.state;
     let migrationWarning = "";
@@ -1315,7 +1315,7 @@
       const response = await fetch(`/api/alkouchi-timings?s=${surah}`, {
         signal: controller.signal,
       });
-      result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+      const result = await response.json();
       if (!response.ok) throw new Error(result.error || "تعذر التحقق من توقيتات القارئ.");
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.timings) || !result.timings.length) {
@@ -1773,7 +1773,7 @@
     try {
       await Promise.all(surahs.map(async (surah) => {
         const response = await fetch(`/api/alkouchi-timings?s=${surah}`, { signal });
-        result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+        const result = await response.json();
         if (!response.ok) throw new Error(result.error || "تعذر التحقق من توقيت القارئ.");
         timingsBySurah.set(surah, result);
       }));
@@ -1861,7 +1861,7 @@
           signal: controller.signal,
         });
         if (!response.ok) {
-          result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+          const result = await response.json();
           throw new Error(result.error || "تعذر إنشاء الصوت العربي للتفسير.");
         }
         if (!response.headers.get("content-type")?.startsWith("audio/")) {
@@ -2033,7 +2033,7 @@
       let result; if (window.location.hostname.endsWith("github.io") && window.TafsirPagesFallback?.findRecordedTafsir) { result = await window.TafsirPagesFallback.findRecordedTafsir(selectedAyah.hafs.surah, selectedAyah.hafs.start, selectedAyah.hafs.end, data?.surahs || []); } else { const response = await fetch(`/api/tafsir-audio?${params}`, {
         signal: controller.signal,
       });
-      result = await response.json().catch(() => { throw new Error("تعذر البحث عن تسجيل التفسير."); });
+      const result = await response.json();
       if (!response.ok) throw new Error(result.error || "تعذر البحث عن تسجيل التفسير."); }
       if (requestId !== recordedTafsirRequestId ||
           requestContext !== getTafsirContextKey()) return;
