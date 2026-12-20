@@ -4,56 +4,57 @@
 (() => {
   const TAFSIR_BOOKS = {
     "ibn-kathir": {
-      key: "ibn-kathir",
-      bookId: 8473,
-      title: "تفسير ابن كثير — ط ابن الجوزي",
-      author: "ابن كثير",
+      id: 8473,
+      title: "تفسير ابن كثير",
+      author: "إسماعيل بن عمر بن كثير",
     },
     tabari: {
-      key: "tabari",
-      bookId: 43,
-      title: "تفسير الطبري — ط شاكر",
-      author: "الطبري",
+      id: 7798,
+      title: "جامع البيان عن تأويل آي القرآن",
+      author: "محمد بن جرير الطبري",
     },
     saadi: {
-      key: "saadi",
-      bookId: 42,
-      title: "تفسير السعدي — تيسير الكريم الرحمن",
-      author: "السعدي",
+      id: 42,
+      title: "تيسير الكريم الرحمن في تفسير كلام المنان",
+      author: "عبد الرحمن بن ناصر السعدي",
     },
   };
 
   function normalizeArabic(value) {
     return String(value || "")
-      .normalize("NFKD")
-      .replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, "")
+      .normalize("NFKC")
+      .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
       .replace(/[إأآٱ]/g, "ا")
       .replace(/ؤ/g, "و")
       .replace(/ئ/g, "ي")
       .replace(/ى/g, "ي")
       .replace(/ة/g, "ه")
-      .replace(/[^\u0627-\u064A0-9\s]/g, " ")
+      .replace(/[^\u0621-\u064A0-9\s]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
 
+  function normalizeArabicForMatch(value) {
+    return normalizeArabic(value).replace(/\s+/g, "");
+  }
+
   function parseToolResult(payload) {
-    const content = payload?.result?.content || [];
-    const text = content.find((item) => item.type === "text")?.text;
-    if (!text) throw new Error("لم تُرجع المكتبة الشاملة نتيجة صالحة.");
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
+    if (payload.error) {
+      throw new Error(payload.error.message || "تعذر الاتصال بالمكتبة الشاملة.");
     }
+    const text = payload.result?.content?.find(
+      (item) => item.type === "text",
+    )?.text;
+    if (!text) throw new Error("لم ترجع المكتبة الشاملة نصاً صالحاً.");
+    return JSON.parse(text);
   }
 
   async function callShamela(name, args, signal) {
     const response = await fetch("https://mcp.shamela.ws", {
       method: "POST",
       headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -64,102 +65,113 @@
       signal,
     });
     if (!response.ok) {
-      throw new Error("تعذر الاتصال بالمكتبة الشاملة الآن.");
+      throw new Error("تعذر الاتصال بالمكتبة الشاملة.");
     }
     const body = await response.text();
-    const dataLine = body
+    const dataLines = body
       .split(/\r?\n/)
-      .find((line) => line.startsWith("data:"));
-    return parseToolResult(JSON.parse(dataLine ? dataLine.slice(5).trim() : body));
-  }
-
-  function orderedBooks(source) {
-    const preferred = TAFSIR_BOOKS[source] || TAFSIR_BOOKS["ibn-kathir"];
-    return [
-      preferred,
-      ...Object.values(TAFSIR_BOOKS).filter((book) => book.key !== preferred.key),
-    ];
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    return parseToolResult(
+      JSON.parse(dataLines.length ? dataLines[dataLines.length - 1] : body),
+    );
   }
 
   function getSearchVariants(matchingText) {
-    const normalized = normalizeArabic(matchingText);
-    const words = normalized.split(" ").filter(Boolean);
-    const variants = [normalized];
-    for (const length of [14, 10, 8, 6, 4]) {
-      if (words.length > length) {
-        variants.push(words.slice(0, length).join(" "));
-        variants.push(words.slice(-length).join(" "));
+    const words = normalizeArabic(matchingText).split(" ").filter(Boolean);
+    const variants = [];
+    const seen = new Set();
+    const add = (phrase) => {
+      const key = normalizeArabicForMatch(phrase);
+      if (phrase.length >= 8 && !seen.has(key)) {
+        seen.add(key);
+        variants.push(phrase);
+      }
+    };
+    for (const size of [8, 6, 5, 4, 3]) {
+      for (let index = 0; index + size <= words.length; index += 1) {
+        add(words.slice(index, index + size).join(" "));
       }
     }
-    return [...new Set(variants.filter((value) => value.length >= 8))];
+    add(words.join(" "));
+    return variants.slice(0, 18);
   }
 
   function pageContainsAyah(text, matchingText) {
-    const normalizedPage = normalizeArabic(text);
+    const normalizedPage = normalizeArabicForMatch(text);
     const words = normalizeArabic(matchingText).split(" ").filter(Boolean);
     if (!words.length) return false;
-    const phraseLength = Math.min(words.length, 10);
-    for (let start = 0; start + phraseLength <= words.length; start += 1) {
-      if (normalizedPage.includes(words.slice(start, start + phraseLength).join(" "))) {
-        return true;
-      }
-    }
-    if (words.length <= 10) {
-      return normalizedPage.includes(words.join(" "));
+    const size = Math.min(6, words.length);
+    for (let index = 0; index + size <= words.length; index += 1) {
+      const phrase = normalizeArabicForMatch(
+        words.slice(index, index + size).join(" "),
+      );
+      if (normalizedPage.includes(phrase)) return true;
     }
     return false;
   }
 
-  function cleanTafsirText(text) {
-    return String(text || "")
-      .replace(/\[\[.*?\]\]/g, "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim()
-      .slice(0, 14000);
+  function getCitation(markdown, book) {
+    const match = String(markdown || "").match(
+      /\[([^\]]+)\]\((https?:\/\/[^)]+)\)/,
+    );
+    return {
+      label: match?.[1]?.trim() || `${book.title} — ${book.author}`,
+      url: match?.[2] || `https://shamela.ws/book/${book.id}`,
+    };
   }
 
-  async function loadTafsirDirect({ source, surah, verse, matchingText, signal }) {
+  async function loadTafsirDirect({ source, matchingText, signal }) {
+    const keys = Object.keys(TAFSIR_BOOKS);
+    const start = Math.max(0, keys.indexOf(source));
+    const orderedKeys = [...keys.slice(start), ...keys.slice(0, start)];
     const variants = getSearchVariants(matchingText);
-    for (const book of orderedBooks(source)) {
+    for (const key of orderedKeys) {
+      const book = TAFSIR_BOOKS[key];
       for (const query of variants) {
         const found = await callShamela(
           "shamela_find_scoped",
           {
-            book_ids: [book.bookId],
+            book_ids: [book.id],
             difficulty: "easy",
             limit: 3,
             query,
           },
           signal,
         );
-        const results = found?.results || [];
-        if (!results.length) continue;
-        const pageIds = results.map((result) => result.page_id).filter(Boolean);
+        const pageIds = (found.results || [])
+          .map((result) => result.page_id)
+          .filter(Boolean);
         if (!pageIds.length) continue;
         const opened = await callShamela(
           "shamela_open_many",
-          { book_id: book.bookId, page_ids: pageIds },
+          {
+            pages: pageIds.map((pageId) => ({
+              book_id: book.id,
+              page_id: pageId,
+              scope: "page",
+              max_chars: 12000,
+            })),
+          },
           signal,
         );
-        const pages = opened?.pages || [];
-        for (const page of pages) {
+        const pages = opened.pages || [];
+        const sources = opened.sources || [];
+        for (let index = 0; index < pages.length; index += 1) {
+          const page = pages[index];
           if (!pageContainsAyah(page.text, matchingText)) continue;
           return {
             found: true,
-            surah,
-            verse,
-            source: book.key,
-            preferredSource: source,
-            book: book.title,
+            title: book.title,
             author: book.author,
-            text: cleanTafsirText(page.text),
-            citation: page.citation_markdown || "",
-            pageId: page.page_id,
+            text: page.text.trim(),
+            citation: getCitation(sources[index]?.citation?.markdown, book),
           };
         }
       }
     }
-    throw new Error("لم يُعثر على تفسير مطابق لهذه الآية في الكتب المختارة.");
+    return { found: false };
   }
 
   let activeUtterance = null;
