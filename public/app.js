@@ -2144,7 +2144,7 @@
         }
         result = await window.TafsirPagesFallback.loadTafsirDirect({
           source,
-          matchingText: matchingParts.join(" ") || selectedAyah.plain || selectedAyah.text,
+          matchingText: matchingParts.join(" ") || selectedAyah.plain || selectedAyah.text,           hafsSurah: edition === "madani-hafs" ? selectedSurah : selectedAyah.hafs?.surah,           hafsVerse: edition === "madani-hafs" ? selectedVerse : selectedAyah.hafs?.start,
           signal: requestController.signal,
         });
         if (!result.found) throw new Error("لم يُعثر على تفسير مطابق لهذه الآية في الكتب المختارة.");
