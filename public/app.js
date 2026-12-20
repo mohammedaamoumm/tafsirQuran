@@ -1304,8 +1304,8 @@
     const directAudioUrl = `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
     elements.audioPlayer.pause();
     elements.audioPlayer.playsInline = true;
-    elements.audioPlayer.preload = "auto";
-    const fromSurahStart = !(Number(options.startVerse) > 1) || (surah === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart;
+    elements.audioPlayer.preload = "auto"; elements.audioPlayer.referrerPolicy = "no-referrer"; elements.audioPlayer.volume = 1;
+    const fromSurahStart = !(Number(options.startVerse) > 1) || (Number(surah) === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart;
     elements.audioPlayer.src = directAudioUrl;
     const unlockPromise = elements.audioPlayer.play().catch(() => null);
     clearRecitationTracker();
