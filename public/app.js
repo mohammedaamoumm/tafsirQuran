@@ -1285,7 +1285,7 @@
     void startAlKouchiSurah(recitationSurah, { startVerse: recitationVerse });
   }
 
-  async function startAlKouchiSurah(surah, options = {}) {
+  async function startAlKouchiSurah(surah, options = {}) { if (window.location.hostname.endsWith("github.io")) { const pagesStartVerse = Number(surah) === 1 && (Number(options.startVerse) || 1) <= 2 ? 1 : (Number(options.startVerse) || 1); const pagesStartKey = `${surah}:${pagesStartVerse}`; const pagesKeys = options.continuous ? getHafsKeysFrom(pagesStartKey) : getHafsKeysFrom(pagesStartKey).filter((key) => key.startsWith(`${surah}:`)); wholeSurahPlayback = false; alKouchiTimings = null; elements.audioPlayer.muted = false; showStatus("تعذر توقيت القارئ؛ تُتلى الآيات بصوت مشاري راشد العفاسي."); startHafsAudioQueue(pagesKeys, { continuous: Boolean(options.continuous) }); return; }
     if (recitationRequestController) recitationRequestController.abort();
     elements.recordedTafsirAudio.pause();
     const controller = new AbortController();
