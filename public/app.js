@@ -98,7 +98,7 @@
   let recordedTafsirSelectionKey = null;
   let tafsirAutoLoadTimer = null;
   let readingScale = 1;
-  let numberStyle = "arabic-indic";
+  let numberStyle = "western";
 
   function pageMinimum() {
     return PAGE_LIMITS[edition].min;
@@ -882,7 +882,7 @@
     if (!selectedAyah) selectedHafsKey = null;
     elements.pageLoading.classList.remove("is-hidden");
     const imageFolder = edition === "madani-hafs" ? "pages-madani" : "pages";
-    elements.pageImage.src = `/${imageFolder}/${String(targetPage).padStart(3, "0")}.png`;
+    elements.pageImage.src = `${imageFolder}/${String(targetPage).padStart(3, "0")}.png`;
     updatePageDescription();
     updateVerseSelect();
     updateContentsTabs();
@@ -2537,9 +2537,7 @@
       readingScale = Number.isFinite(savedScale) && savedScale >= 0.85 && savedScale <= 1.6
         ? savedScale
         : 1;
-      numberStyle = getStoredItem(STORAGE.numberStyle) === "western"
-        ? "western"
-        : "arabic-indic";
+      numberStyle = getStoredItem(STORAGE.numberStyle) === "arabic-indic" ? "arabic-indic" : "western";
 
       const response = await fetch("/data/quran.json");
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
