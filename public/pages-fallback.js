@@ -176,60 +176,97 @@
 
   let activeUtterance = null;
 
-  function speak(text, { rate = 1, onboundary, onend, onerror } = {}) {
-    if (
-      !("speechSynthesis" in window) ||
-      typeof SpeechSynthesisUtterance === "undefined"
-    ) {
-      throw new Error("La synthèse vocale du navigateur n’est pas disponible.");
+  function splitSpeechText(text) {
+    const chunks = [];
+    let current = "";
+    for (const word of text.split(" ")) {
+      if (current && current.length + word.length + 1 > 180) {
+        chunks.push(current);
+        current = word;
+      } else {
+        current = current ? `${current} ${word}` : word;
+      }
     }
+    if (current) chunks.push(current);
+    return chunks;
+  }
+
+  function speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror }) {
+    const chunks = splitSpeechText(cleanText);
+    const offsets = [];
+    let offset = 0;
+    for (const chunk of chunks) { offsets.push(offset); offset += chunk.length + 1; }
+    let index = 0;
+    let canceled = false;
+    const audio = new Audio();
+    audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+    const controller = {
+      paused: false,
+      pause() { controller.paused = true; audio.pause(); },
+      resume() { controller.paused = false; audio.play().catch((error) => { if (!canceled) onerror?.(error); }); },
+      cancel() { canceled = true; controller.paused = false; audio.pause(); audio.removeAttribute("src"); },
+    };
+    const playNext = () => {
+      if (canceled) return;
+      if (index >= chunks.length) { onend?.(); return; }
+      const chunk = chunks[index];
+      audio.src = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ar&q=${encodeURIComponent(chunk)}`;
+      audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+      audio.play().catch((error) => { if (!canceled) onerror?.(error); });
+    };
+    audio.addEventListener("timeupdate", () => {
+      if (canceled || !audio.duration) return;
+      const fraction = Math.min(1, audio.currentTime / audio.duration);
+      onboundary?.(offsets[index] + fraction * chunks[index].length, cleanText.length);
+    });
+    audio.addEventListener("ended", () => { index += 1; playNext(); });
+    audio.addEventListener("error", () => {
+      if (!canceled && audio.getAttribute("src")) onerror?.(new Error("Browser speech failed: audio"));
+    });
+    playNext();
+    return controller;
+  }
+
+  function speak(text, { rate = 1, onboundary, onend, onerror } = {}) {
     const cleanText = String(text || "")
       .replace(/\u0640/g, "")
       .replace(/ﷺ/g, "صلى الله عليه وسلم")
       .replace(/\s+/g, " ")
       .trim();
     if (!cleanText) throw new Error("Aucun texte à lire.");
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = "ar-SA";
-    utterance.rate = Math.min(2, Math.max(0.5, Number(rate) || 1));
-    utterance.pitch = 1;
-    const voices = window.speechSynthesis.getVoices();
-    utterance.voice =
+    const voices = "speechSynthesis" in window ? window.speechSynthesis.getVoices() : [];
+    const arabicVoice =
       voices.find((voice) => /^ar[-_]/i.test(voice.lang) && /sa/i.test(voice.lang)) ||
       voices.find((voice) => /^ar[-_]/i.test(voice.lang)) ||
       null;
+    if (!arabicVoice || typeof SpeechSynthesisUtterance === "undefined") {
+      return speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror });
+    }
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = arabicVoice.lang || "ar-SA";
+    utterance.voice = arabicVoice;
+    utterance.rate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+    utterance.pitch = 1;
     let canceled = false;
+    let delegate = null;
     const controller = {
       paused: false,
-      pause() {
-        controller.paused = true;
-        window.speechSynthesis.pause();
-      },
-      resume() {
-        controller.paused = false;
-        window.speechSynthesis.resume();
-      },
-      cancel() {
-        canceled = true;
-        controller.paused = false;
-        if (activeUtterance === utterance) activeUtterance = null;
-        window.speechSynthesis.cancel();
-      },
+      pause() { controller.paused = true; if (delegate) delegate.pause(); else window.speechSynthesis.pause(); },
+      resume() { controller.paused = false; if (delegate) delegate.resume(); else window.speechSynthesis.resume(); },
+      cancel() { canceled = true; controller.paused = false; if (delegate) delegate.cancel(); if (activeUtterance === utterance) activeUtterance = null; window.speechSynthesis.cancel(); },
     };
     utterance.onboundary = (event) => {
-      if (!canceled && typeof event.charIndex === "number") {
-        onboundary?.(event.charIndex, cleanText.length);
-      }
+      if (!canceled && typeof event.charIndex === "number") onboundary?.(event.charIndex, cleanText.length);
     };
     utterance.onend = () => {
       if (activeUtterance === utterance) activeUtterance = null;
-      if (!canceled) onend?.();
+      if (!canceled && !delegate) onend?.();
     };
     utterance.onerror = (event) => {
       if (activeUtterance === utterance) activeUtterance = null;
-      if (!canceled && event.error !== "canceled" && event.error !== "interrupted") {
-        onerror?.(new Error(`Browser speech failed: ${event.error || "unknown"}`));
-      }
+      if (canceled || event.error === "canceled" || event.error === "interrupted") return;
+      delegate = speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror });
+      if (controller.paused) delegate.pause();
     };
     activeUtterance = utterance;
     window.speechSynthesis.cancel();
