@@ -176,11 +176,11 @@
 
   let activeUtterance = null;
 
-  function splitSpeechText(text) {
+  function splitSpeechText(text, maxLength = 180) {
     const chunks = [];
     let current = "";
     for (const word of text.split(" ")) {
-      if (current && current.length + word.length + 1 > 180) {
+      if (current && current.length + word.length + 1 > maxLength) {
         chunks.push(current);
         current = word;
       } else {
@@ -191,7 +191,16 @@
     return chunks;
   }
 
-  function speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror }) {
+  async function edgeTtsAudioUrl(text, rate) {   const token = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";   let ticks = (BigInt(Math.floor(Date.now() / 1000)) + 11644473600n) * 10000000n;   ticks -= ticks % 3000000000n;   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${ticks}${token}`));   const gec = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();   const url = `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${token}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=1-130.0.2849.68`;   const escapeXml = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");   const ratePercent = `${rate >= 1 ? "+" : ""}${Math.round((rate - 1) * 100)}%`;   const requestId = crypto.randomUUID().replace(/-/g, "");   const timestamp = new Date().toISOString();   return await new Promise((resolve, reject) => {     const socket = new WebSocket(url);     const parts = [];     const timer = setTimeout(() => { try { socket.close(); } catch {} reject(new Error("edge-tts-timeout")); }, 30000);     socket.binaryType = "arraybuffer";     socket.onerror = () => { clearTimeout(timer); reject(new Error("edge-tts-error")); };     socket.onopen = () => {       socket.send(`X-Timestamp:${timestamp}
+Content-Type:application/json; charset=utf-8
+Path:speech.config
+
+{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}`);       socket.send(`X-RequestId:${requestId}
+Content-Type:application/ssml+xml
+X-Timestamp:${timestamp}Z
+Path:ssml
+
+<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='ar-SA'><voice name='ar-SA-HamedNeural'><prosody pitch='+0Hz' rate='${ratePercent}' volume='+0%'>${escapeXml(text)}</prosody></voice></speak>`);     };     socket.onmessage = (event) => {       if (typeof event.data === "string") {         if (event.data.includes("Path:turn.end")) {           clearTimeout(timer);           try { socket.close(); } catch {}           if (parts.length) resolve(URL.createObjectURL(new Blob(parts, { type: "audio/mpeg" })));           else reject(new Error("edge-tts-empty"));         }         return;       }       const view = new DataView(event.data);       const headerLength = view.getUint16(0);       parts.push(event.data.slice(2 + headerLength));     };   }); } function speakWithEdgeTts(cleanText, { rate, onboundary, onend, onerror }) {   const chunks = splitSpeechText(cleanText, 700);   const offsets = [];   let total = 0;   for (const chunk of chunks) { offsets.push(total); total += chunk.length + 1; }   const audio = new Audio();   audio.playsInline = true;   audio.preload = "auto";   let index = 0;   let canceled = false;   let started = false;   let objectUrl = null;   async function playChunk() {     if (canceled) return;     if (index >= chunks.length) { onend?.(); return; }     try {       objectUrl = await edgeTtsAudioUrl(chunks[index], rate);       if (canceled) { URL.revokeObjectURL(objectUrl); return; }       audio.src = objectUrl;       await audio.play();       started = true;     } catch (error) {       if (!canceled && !started && index === 0) { speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror }); return; }       if (!canceled) onerror?.(error);     }   }   audio.ontimeupdate = () => {     if (audio.duration > 0) onboundary?.(offsets[index] + Math.floor((audio.currentTime / audio.duration) * chunks[index].length));   };   audio.onended = () => {     if (objectUrl) URL.revokeObjectURL(objectUrl);     index += 1;     void playChunk();   };   void playChunk();   return {     pause: () => audio.pause(),     resume: () => { void audio.play().catch(() => {}); },     cancel: () => { canceled = true; audio.pause(); audio.removeAttribute("src"); },   }; } function speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror }) {
     const chunks = splitSpeechText(cleanText);
     const offsets = [];
     let offset = 0;
@@ -199,7 +208,7 @@
     let index = 0;
     let canceled = false;
     const audio = new Audio(); audio.referrerPolicy = "no-referrer"; audio.playsInline = true; audio.preload = "auto";
-    audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+    audio.preservesPitch = false; audio.playbackRate = Math.min(2, Math.max(0.5, (Number(rate) || 1) * 0.85));
     const controller = {
       paused: false,
       pause() { controller.paused = true; audio.pause(); },
@@ -211,7 +220,7 @@
       if (index >= chunks.length) { onend?.(); return; }
       const chunk = chunks[index];
       audio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&q=${encodeURIComponent(chunk)}`;
-      audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+      audio.preservesPitch = false; audio.playbackRate = Math.min(2, Math.max(0.5, (Number(rate) || 1) * 0.85));
       audio.play().catch((error) => { if (!canceled) onerror?.(error); });
     };
     audio.addEventListener("timeupdate", () => {
@@ -236,17 +245,17 @@
     if (!cleanText) throw new Error("Aucun texte à lire.");
     const voices = "speechSynthesis" in window ? window.speechSynthesis.getVoices() : [];
     const arabicVoice =
-      voices.find((voice) => /^ar[-_]/i.test(voice.lang) && /sa/i.test(voice.lang)) ||
-      voices.find((voice) => /^ar[-_]/i.test(voice.lang)) ||
+      voices.find((voice) => /^ar[-_]/i.test(voice.lang) && /majed|hamed|tarik|naayf|shakir|bassam|maged|male|رجل/i.test(voice.name)) ||
+      voices.find((voice) => /^ar[-_]/i.test(voice.lang) && /majed|hamed|tarik|naayf|shakir|bassam|maged|male/i.test(voice.name)) ||
       null;
     if (!arabicVoice || typeof SpeechSynthesisUtterance === "undefined") {
-      return speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror });
+      return speakWithEdgeTts(cleanText, { rate, onboundary, onend, onerror });
     }
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = arabicVoice.lang || "ar-SA";
     utterance.voice = arabicVoice;
     utterance.rate = Math.min(2, Math.max(0.5, Number(rate) || 1));
-    utterance.pitch = 1;
+    utterance.pitch = 0.85;
     let canceled = false;
     let delegate = null;
     const controller = {
@@ -265,7 +274,7 @@
     utterance.onerror = (event) => {
       if (activeUtterance === utterance) activeUtterance = null;
       if (canceled || event.error === "canceled" || event.error === "interrupted") return;
-      delegate = speakWithGoogleTts(cleanText, { rate, onboundary, onend, onerror });
+      delegate = speakWithEdgeTts(cleanText, { rate, onboundary, onend, onerror });
       if (controller.paused) delegate.pause();
     };
     activeUtterance = utterance;
@@ -274,5 +283,5 @@
     return controller;
   }
 
-  window.TafsirPagesFallback = { loadTafsirDirect, speak };
+  async function findRecordedTafsir(surahNumber, startVerse, endVerse, surahs) {   const normalizeDigits = (value) => String(value || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));   const parseRange = (title) => {     const match = normalizeDigits(title).match(/(\d+)\s*(?:-|إلى|الى)\s*(\d+)/);     return match ? { start: Number(match[1]), end: Number(match[2]) } : null;   };   const surahNames = (surahs || []).map((surah) => normalizeArabic(surah.name));   const identifySurah = (title) => {     const normalized = normalizeArabic(normalizeDigits(title));     const byNumber = normalized.match(/سورة\s*(\d{1,3})/);     if (byNumber && Number(byNumber[1]) >= 1 && Number(byNumber[1]) <= 114) return Number(byNumber[1]);     for (let i = 0; i < surahNames.length; i += 1) {       if (surahNames[i] && normalized.includes(surahNames[i])) return i + 1;     }     return null;   };   const url = "https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main/get-author-items/2827792/ar/ar/1/500/json";   const response = await fetch(url);   if (!response.ok) throw new Error("تعذر الاتصال بـ IslamHouse.");   const payload = await response.json();   const items = Array.isArray(payload?.data) ? payload.data : [];   const parsed = items.map((item) => {     const range = parseRange(item.title);     return {       id: item.id,       title: item.title,       surah: identifySurah(item.title),       start: range?.start ?? null,       end: range?.end ?? null,       url: item.url || item.link || "",       downloadUrl: item.download_url || item.downloadUrl || "",       audioUrl: item.audio_url || item.audioUrl || "",     };   }).filter((item) => item.surah === surahNumber && item.start != null && item.end != null);   const containing = parsed.find((item) => item.start <= startVerse && item.end >= endVerse);   if (containing) return { found: true, ...containing };   const overlapping = parsed.find((item) => item.start <= endVerse && item.end >= startVerse);   return overlapping ? { found: true, ...overlapping } : { found: false }; } window.TafsirPagesFallback = { loadTafsirDirect, speak, findRecordedTafsir };
 })();
