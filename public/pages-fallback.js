@@ -4,17 +4,17 @@
 (() => {
   const TAFSIR_BOOKS = {
     "ibn-kathir": {
-      id: 8473,
+      id: 8473, quranComId: 14, quranComSlug: "ar-tafsir-ibn-kathir",
       title: "تفسير ابن كثير",
       author: "إسماعيل بن عمر بن كثير",
     },
     tabari: {
-      id: 7798,
+      id: 7798, quranComId: 15, quranComSlug: "ar-tafsir-al-tabari",
       title: "جامع البيان عن تأويل آي القرآن",
       author: "محمد بن جرير الطبري",
     },
     saadi: {
-      id: 42,
+      id: 42, quranComId: 91, quranComSlug: "ar-tafseer-al-saddi",
       title: "تيسير الكريم الرحمن في تفسير كلام المنان",
       author: "عبد الرحمن بن ناصر السعدي",
     },
@@ -122,7 +122,7 @@
     };
   }
 
-  async function loadTafsirDirect({ source, matchingText, signal }) {
+  async function loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal }) {     const book = TAFSIR_BOOKS[source] || TAFSIR_BOOKS["ibn-kathir"];     if (!hafsSurah || !hafsVerse) return { found: false };     const response = await fetch(       `https://api.quran.com/api/v4/tafsirs/${book.quranComId}/by_ayah/${hafsSurah}:${hafsVerse}`,       { signal },     );     if (!response.ok) throw new Error("تعذر الوصول إلى مصدر التفسير.");     const data = await response.json();     const html = data?.tafsir?.text || "";     const doc = new DOMParser().parseFromString(html, "text/html");     const text = (doc.body.textContent || "").replace(/\s+/g, " ").trim();     if (!text) return { found: false };     return {       found: true,       title: book.title,       author: book.author,       text,       citation: {         label: `${book.title} — ${book.author} (Quran.com)`,         url: `https://quran.com/${hafsSurah}:${hafsVerse}/tafsirs/${book.quranComSlug}`,       },     };   }    async function loadTafsirDirect({ source, matchingText, hafsSurah, hafsVerse, signal }) {     try {       const result = await loadTafsirFromShamela({ source, matchingText, signal });       if (result.found) return result;     } catch (error) {       if (error.name === "AbortError") throw error;     }     return loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal });   }    async function loadTafsirFromShamela({ source, matchingText, signal }) {
     const keys = Object.keys(TAFSIR_BOOKS);
     const start = Math.max(0, keys.indexOf(source));
     const orderedKeys = [...keys.slice(start), ...keys.slice(0, start)];
