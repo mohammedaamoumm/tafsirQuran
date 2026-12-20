@@ -1301,8 +1301,13 @@
       continuousSurahIndex = 0;
     }
     audioQueue = [];
+    const directAudioUrl = `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
     elements.audioPlayer.pause();
-    elements.audioPlayer.currentTime = 0;
+    elements.audioPlayer.playsInline = true;
+    elements.audioPlayer.preload = "auto";
+    elements.audioPlayer.muted = Number(options.startVerse) > 1;
+    elements.audioPlayer.src = directAudioUrl;
+    const unlockPromise = elements.audioPlayer.play().catch(() => null);
     clearRecitationTracker();
     showStatus("يجري التحقق من توقيت الآيات وتجهيز التلاوة…");
 
@@ -1334,9 +1339,9 @@
       wholeSurahPlayback = true;
       updateRecitationTracker(firstAyah, firstKey, 0);
 
-      elements.audioPlayer.src = `/api/alkouchi-audio?s=${surah}`;
-      elements.audioPlayer.load();
+      elements.audioPlayer.muted = false;
       elements.audioPlayer.playbackRate = 1;
+      await unlockPromise;
       updateRecitationButtons();
       await waitForAudioMetadata(null, controller.signal);
       if (controller.signal.aborted) return;
@@ -1352,6 +1357,32 @@
       showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي${progressNote}؛ يتتبع المصحف الآية الحالية.`);
     } catch (error) {
       if (error.name === "AbortError" || controller.signal.aborted) return;
+      elements.audioPlayer.muted = false;
+      const fallbackStartVerse = Number(options.startVerse) || 1;
+      if (fallbackStartVerse <= 1) {
+        wholeSurahPlayback = true;
+        wholeSurahTimings = [];
+        wholeSurahNumber = surah;
+        const firstAyah = getAyahForHafsKey(`${surah}:1`);
+        if (firstAyah) updateRecitationTracker(firstAyah, `${surah}:1`, 0);
+        updateRecitationButtons();
+        try {
+          await elements.audioPlayer.play();
+          showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي.`);
+          return;
+        } catch {}
+      } else {
+        wholeSurahPlayback = false;
+        wholeSurahTimings = [];
+        wholeSurahNumber = null;
+        const startKey = `${surah}:${fallbackStartVerse}`;
+        audioQueue = options.continuous ? getHafsKeysFrom(startKey) : getHafsKeysFrom(startKey).filter((key) => key.startsWith(`${surah}:`));
+        audioQueueIndex = 0;
+        continuousQuranPlayback = Boolean(options.continuous);
+        showStatus("تعذر توقيت القارئ؛ تُتلى الآيات بصوت مشاري راشد العفاسي.");
+        playCurrentAudioSegment();
+        return;
+      }
       wholeSurahPlayback = false;
       wholeSurahTimings = [];
       wholeSurahNumber = null;
