@@ -210,7 +210,7 @@
       if (canceled) return;
       if (index >= chunks.length) { onend?.(); return; }
       const chunk = chunks[index];
-      audio.src = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ar&q=${encodeURIComponent(chunk)}`;
+      audio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&q=${encodeURIComponent(chunk)}`;
       audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
       audio.play().catch((error) => { if (!canceled) onerror?.(error); });
     };
