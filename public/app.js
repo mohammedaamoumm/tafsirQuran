@@ -1305,7 +1305,7 @@
     elements.audioPlayer.pause();
     elements.audioPlayer.playsInline = true;
     elements.audioPlayer.preload = "auto";
-    elements.audioPlayer.muted = Number(options.startVerse) > 1;
+    const fromSurahStart = !(Number(options.startVerse) > 1) || (surah === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart;
     elements.audioPlayer.src = directAudioUrl;
     const unlockPromise = elements.audioPlayer.play().catch(() => null);
     clearRecitationTracker();
@@ -1359,7 +1359,7 @@
       if (error.name === "AbortError" || controller.signal.aborted) return;
       elements.audioPlayer.muted = false;
       const fallbackStartVerse = Number(options.startVerse) || 1;
-      if (fallbackStartVerse <= 1) {
+      if (fromSurahStart) {
         wholeSurahPlayback = true;
         wholeSurahTimings = [];
         wholeSurahNumber = surah;
