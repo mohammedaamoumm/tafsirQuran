@@ -1,48 +1,46 @@
 /* Static-hosting fallback (GitHub Pages): direct Shamela tafsir lookup and
-   browser speech synthesis when the Express API is unavailable. */
+   browser speech synthesis when the Express API is unavailable.
+   The tafsir lookup mirrors findTafsir() in server.js. */
 (() => {
-  const BOOKS = {
+  const TAFSIR_BOOKS = {
     "ibn-kathir": {
-      id: 23604,
-      title: "تفسير القرآن العظيم",
+      key: "ibn-kathir",
+      bookId: 8473,
+      title: "تفسير ابن كثير — ط ابن الجوزي",
       author: "ابن كثير",
     },
     tabari: {
-      id: 7798,
-      title: "جامع البيان عن تأويل آي القرآن",
+      key: "tabari",
+      bookId: 43,
+      title: "تفسير الطبري — ط شاكر",
       author: "الطبري",
     },
     saadi: {
-      id: 4426,
-      title: "تيسير الكريم الرحمن في تفسير كلام المنان",
+      key: "saadi",
+      bookId: 42,
+      title: "تفسير السعدي — تيسير الكريم الرحمن",
       author: "السعدي",
     },
   };
 
   function normalizeArabic(value) {
     return String(value || "")
-      .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
-      .replace(/[\u0640\u0671]/g, "")
-      .replace(/[إأآا]/g, "ا")
+      .normalize("NFKD")
+      .replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, "")
+      .replace(/[إأآٱ]/g, "ا")
       .replace(/ؤ/g, "و")
       .replace(/ئ/g, "ي")
-      .replace(/ة/g, "ه")
       .replace(/ى/g, "ي")
-      .replace(/[^\u0621-\u064A\s]/g, " ")
+      .replace(/ة/g, "ه")
+      .replace(/[^\u0627-\u064A0-9\s]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
 
-  function normalizeForMatch(value) {
-    return normalizeArabic(value).replace(/\s+/g, "");
-  }
-
   function parseToolResult(payload) {
-    const text = payload?.result?.content
-      ?.map((item) => item.text || "")
-      .join("\n")
-      .trim();
-    if (!text) throw new Error("Empty Shamela response.");
+    const content = payload?.result?.content || [];
+    const text = content.find((item) => item.type === "text")?.text;
+    if (!text) throw new Error("لم تُرجع المكتبة الشاملة نتيجة صالحة.");
     try {
       return JSON.parse(text);
     } catch {
@@ -50,126 +48,127 @@
     }
   }
 
-  async function callShamela(tool, args, signal) {
+  async function callShamela(name, args, signal) {
     const response = await fetch("https://mcp.shamela.ws", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: Date.now(),
         method: "tools/call",
-        params: { name: tool, arguments: args },
+        params: { name, arguments: args },
       }),
       signal,
     });
     if (!response.ok) {
-      throw new Error(`Shamela request failed with ${response.status}.`);
+      throw new Error("تعذر الاتصال بالمكتبة الشاملة الآن.");
     }
-    const raw = await response.text();
-    const dataLine = raw
+    const body = await response.text();
+    const dataLine = body
       .split(/\r?\n/)
       .find((line) => line.startsWith("data:"));
-    return parseToolResult(JSON.parse(dataLine ? dataLine.slice(5) : raw));
+    return parseToolResult(JSON.parse(dataLine ? dataLine.slice(5).trim() : body));
   }
 
-  function getCitation(book, page) {
-    const pageId = page?.page_id || page?.id;
-    return {
-      book: book.title,
-      author: book.author,
-      part: page?.part || null,
-      page: page?.printed_page || page?.page || null,
-      url: pageId
-        ? `https://shamela.ws/book/${book.id}/${pageId}`
-        : `https://shamela.ws/book/${book.id}`,
-    };
+  function orderedBooks(source) {
+    const preferred = TAFSIR_BOOKS[source] || TAFSIR_BOOKS["ibn-kathir"];
+    return [
+      preferred,
+      ...Object.values(TAFSIR_BOOKS).filter((book) => book.key !== preferred.key),
+    ];
   }
 
-  function getSearchVariants(matchingText, surahName) {
-    const words = normalizeArabic(matchingText).split(" ").filter(Boolean);
-    const variants = [];
-    const add = (value) => {
-      const query = String(value || "").trim();
-      if (query && !variants.includes(query)) variants.push(query);
-    };
-    add(words.join(" "));
-    for (const size of [12, 10, 8, 6, 5, 4, 3]) {
-      if (words.length <= size) continue;
-      add(words.slice(0, size).join(" "));
-      const middle = Math.floor((words.length - size) / 2);
-      add(words.slice(middle, middle + size).join(" "));
-      add(words.slice(-size).join(" "));
-    }
-    if (surahName && words.length) {
-      add(`${normalizeArabic(surahName)} ${words.slice(0, 6).join(" ")}`);
-    }
-    return variants.slice(0, 18);
-  }
-
-  async function loadTafsirDirect({ source, surah, verse, ayah, surahName, signal }) {
-    const book = BOOKS[source] || BOOKS["ibn-kathir"];
-    const matchingText = ayah?.hafsText || ayah?.plain || ayah?.text || "";
-    const normalizedAyah = normalizeForMatch(matchingText);
-    if (!normalizedAyah) throw new Error("Missing ayah text for tafsir lookup.");
-    const seen = new Set();
-    const candidates = [];
-    for (const query of getSearchVariants(matchingText, surahName)) {
-      const found = await callShamela(
-        "shamela_find_scoped",
-        { book_id: book.id, query, limit: 10 },
-        signal,
-      );
-      const results = Array.isArray(found) ? found : found?.results || [];
-      for (const item of results) {
-        const pageId = item.page_id || item.id;
-        if (!pageId || seen.has(pageId)) continue;
-        seen.add(pageId);
-        const excerpt = String(item.excerpt || item.text || item.snippet || "");
-        const normalizedExcerpt = normalizeForMatch(excerpt);
-        let score = 0;
-        if (normalizedExcerpt.includes(normalizedAyah)) score += 100;
-        const words = normalizeArabic(matchingText).split(" ").filter(Boolean);
-        const matched = words.filter((word) =>
-          normalizedExcerpt.includes(normalizeForMatch(word)),
-        ).length;
-        score += words.length ? (matched / words.length) * 50 : 0;
-        if (/سورة|الآية|قوله تعالى/.test(excerpt)) score += 5;
-        candidates.push({ ...item, page_id: pageId, score });
+  function getSearchVariants(matchingText) {
+    const normalized = normalizeArabic(matchingText);
+    const words = normalized.split(" ").filter(Boolean);
+    const variants = [normalized];
+    for (const length of [14, 10, 8, 6, 4]) {
+      if (words.length > length) {
+        variants.push(words.slice(0, length).join(" "));
+        variants.push(words.slice(-length).join(" "));
       }
-      if (candidates.some((candidate) => candidate.score >= 100)) break;
     }
-    candidates.sort((a, b) => b.score - a.score);
-    const best = candidates[0];
-    if (!best || best.score < 35) {
-      throw new Error("لم يتم العثور على تفسير موثّق لهذه الآية في المصدر المختار.");
+    return [...new Set(variants.filter((value) => value.length >= 8))];
+  }
+
+  function pageContainsAyah(text, matchingText) {
+    const normalizedPage = normalizeArabic(text);
+    const words = normalizeArabic(matchingText).split(" ").filter(Boolean);
+    if (!words.length) return false;
+    const phraseLength = Math.min(words.length, 10);
+    for (let start = 0; start + phraseLength <= words.length; start += 1) {
+      if (normalizedPage.includes(words.slice(start, start + phraseLength).join(" "))) {
+        return true;
+      }
     }
-    const opened = await callShamela(
-      "shamela_open_many",
-      { book_id: book.id, page_ids: [best.page_id] },
-      signal,
-    );
-    const pages = Array.isArray(opened) ? opened : opened?.pages || [];
-    const page = pages[0] || best;
-    const text = String(page.text || page.content || best.excerpt || "").trim();
-    if (!text) throw new Error("Empty tafsir text from Shamela.");
-    return {
-      found: true,
-      title: book.title,
-      author: book.author,
-      text,
-      citation: getCitation(book, page),
-      surah,
-      verse,
-    };
+    if (words.length <= 10) {
+      return normalizedPage.includes(words.join(" "));
+    }
+    return false;
+  }
+
+  function cleanTafsirText(text) {
+    return String(text || "")
+      .replace(/\[\[.*?\]\]/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, 14000);
+  }
+
+  async function loadTafsirDirect({ source, surah, verse, matchingText, signal }) {
+    const variants = getSearchVariants(matchingText);
+    for (const book of orderedBooks(source)) {
+      for (const query of variants) {
+        const found = await callShamela(
+          "shamela_find_scoped",
+          {
+            book_ids: [book.bookId],
+            difficulty: "easy",
+            limit: 3,
+            query,
+          },
+          signal,
+        );
+        const results = found?.results || [];
+        if (!results.length) continue;
+        const pageIds = results.map((result) => result.page_id).filter(Boolean);
+        if (!pageIds.length) continue;
+        const opened = await callShamela(
+          "shamela_open_many",
+          { book_id: book.bookId, page_ids: pageIds },
+          signal,
+        );
+        const pages = opened?.pages || [];
+        for (const page of pages) {
+          if (!pageContainsAyah(page.text, matchingText)) continue;
+          return {
+            found: true,
+            surah,
+            verse,
+            source: book.key,
+            preferredSource: source,
+            book: book.title,
+            author: book.author,
+            text: cleanTafsirText(page.text),
+            citation: page.citation_markdown || "",
+            pageId: page.page_id,
+          };
+        }
+      }
+    }
+    throw new Error("لم يُعثر على تفسير مطابق لهذه الآية في الكتب المختارة.");
   }
 
   let activeUtterance = null;
 
   function speak(text, { rate = 1, onboundary, onend, onerror } = {}) {
-    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+    if (
+      !("speechSynthesis" in window) ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    ) {
       throw new Error("La synthèse vocale du navigateur n’est pas disponible.");
     }
     const cleanText = String(text || "")
