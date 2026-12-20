@@ -195,7 +195,7 @@
 Content-Type:application/json; charset=utf-8
 Path:speech.config
 
-{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-96kbitrate-mono-mp3"}}}}`);       socket.send(`X-RequestId:${requestId}
+{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}`);       socket.send(`X-RequestId:${requestId}
 Content-Type:application/ssml+xml
 X-Timestamp:${timestamp}Z
 Path:ssml
