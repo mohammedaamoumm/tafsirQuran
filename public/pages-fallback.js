@@ -198,7 +198,7 @@
     for (const chunk of chunks) { offsets.push(offset); offset += chunk.length + 1; }
     let index = 0;
     let canceled = false;
-    const audio = new Audio();
+    const audio = new Audio(); audio.referrerPolicy = "no-referrer"; audio.playsInline = true; audio.preload = "auto";
     audio.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
     const controller = {
       paused: false,
