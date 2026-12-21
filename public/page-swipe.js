@@ -2,8 +2,8 @@
   "use strict";
 
   // Phone swipe on the mushaf page (RTL): like turning a printed Arabic
-  // page read right to left, swiping left goes to the next page and
-  // swiping right goes back. ArrowLeft is next, ArrowRight is previous.
+  // page read right to left, you turn the page left to right in real life:
+  // swiping right is the next page, swiping left goes back.
   const pageSheet = document.getElementById("pageSheet");
   const nextPageButton = document.getElementById("nextPageButton");
   const previousPageButton = document.getElementById("previousPageButton");
@@ -50,7 +50,7 @@
     lastSwipeAt = Date.now();
     // Do not let the swipe also tap the ayah hotspot under the finger.
     suppressClickUntil = Date.now() + 400;
-    (deltaX < 0 ? nextPageButton : previousPageButton).click();
+    (deltaX > 0 ? nextPageButton : previousPageButton).click();
   }
 
   pageSheet.addEventListener("touchstart", (event) => {
