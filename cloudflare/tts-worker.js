@@ -3,8 +3,8 @@
    Edge read-aloud, appelé côté serveur avec le jeton Sec-MS-GEC v2.
    Usage : GET /?text=...&voice=ar-SA-HamedNeural&rate=0  -> MP3 (CORS). */
 
-const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
-const GEC_VERSION = "2-143.0.3650.75";
+export const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+export const GEC_VERSION = "2-143.0.3650.75";
 const ALLOWED_VOICES = new Set([
   "ar-SA-HamedNeural",
   "ar-EG-ShakirNeural",
@@ -146,7 +146,7 @@ function cs64(data, digest) {
   }
   return [u32(swapLast ^ state), u32(swapAcc ^ acc)];
 }
-function generateGec() {
+export function generateGec() {
   let ticks = (BigInt(Math.floor(Date.now() / 1000)) + 11644473600n) * 10000000n;
   ticks -= ticks % 3000000000n;
   const data = [...`${ticks}${TRUSTED_CLIENT_TOKEN}`].map((c) => c.charCodeAt(0));
