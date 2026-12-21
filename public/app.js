@@ -1312,7 +1312,7 @@
     showStatus("يجري التحقق من توقيت الآيات وتجهيز التلاوة…");
 
     try {
-      const response = await fetch(`/api/alkouchi-timings?s=${surah}`, {
+      const response = await fetch(window.location.hostname.endsWith("github.io") ? `https://tafsir-quran-nine.vercel.app/api/alkouchi?kind=timings&s=${surah}` : `/api/alkouchi-timings?s=${surah}`, {
         signal: controller.signal,
       });
       const result = await response.json();
@@ -1772,7 +1772,7 @@
     const timingsBySurah = new Map();
     try {
       await Promise.all(surahs.map(async (surah) => {
-        const response = await fetch(`/api/alkouchi-timings?s=${surah}`, { signal });
+        const response = await fetch(window.location.hostname.endsWith("github.io") ? `https://tafsir-quran-nine.vercel.app/api/alkouchi?kind=timings&s=${surah}` : `/api/alkouchi-timings?s=${surah}`, { signal });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "تعذر التحقق من توقيت القارئ.");
         timingsBySurah.set(surah, result);
@@ -1796,7 +1796,7 @@
       }
       return {
         ...segment,
-        audioUrl: `/api/alkouchi-audio?s=${surah}`,
+        audioUrl: window.location.hostname.endsWith("github.io") ? `https://tafsir-quran-nine.vercel.app/api/alkouchi?kind=audio&s=${surah}` : `/api/alkouchi-audio?s=${surah}`,
         startSeconds: timingData.timings[timingIndex][1],
         endSeconds: timingData.timings[timingIndex + 1]?.[1] ?? null,
       };
