@@ -69,6 +69,8 @@
   let wholeSurahPlayback = false;
   let wholeSurahTimings = [];
   let wholeSurahNumber = null;
+  let wholeSurahSeekPending = false;
+  let wholeSurahTrackerFrame = null;
   let continuousQuranPlayback = false;
   let continuousSurahQueue = [];
   let continuousSurahIndex = 0;
@@ -989,10 +991,12 @@
   }
 
   function setRecitationProgress(progress) {
-    const percent = Math.round(Math.max(0, Math.min(1, progress || 0)) * 100);
-    elements.recitationProgressFill.style.width = `${percent}%`;
+    const value = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+    const percent = Math.round(value * 100);
+    const width = `${(value * 100).toFixed(2)}%`;
+    elements.recitationProgressFill.style.width = width;
     elements.recitationProgressBar.setAttribute("aria-valuenow", String(percent));
-    elements.bookRecitationProgressFill.style.width = `${percent}%`;
+    elements.bookRecitationProgressFill.style.width = width;
   }
 
   function activeReciterDisplayName() {
@@ -1111,7 +1115,51 @@
     }
   }
 
+  function stopWholeSurahTrackerLoop() {
+    if (wholeSurahTrackerFrame !== null) {
+      cancelAnimationFrame(wholeSurahTrackerFrame);
+      wholeSurahTrackerFrame = null;
+    }
+  }
+
+  function startWholeSurahTrackerLoop() {
+    if (wholeSurahTrackerFrame !== null) return;
+    const tick = () => {
+      wholeSurahTrackerFrame = null;
+      if (!wholeSurahPlayback || elements.audioPlayer.paused || elements.audioPlayer.ended) return;
+      if (!wholeSurahSeekPending && !elements.audioPlayer.seeking) updateWholeSurahTracker();
+      wholeSurahTrackerFrame = requestAnimationFrame(tick);
+    };
+    wholeSurahTrackerFrame = requestAnimationFrame(tick);
+  }
+
+  function waitForAudioSeek(targetSeconds, signal) {
+    const audio = elements.audioPlayer;
+    if (!Number.isFinite(targetSeconds) || targetSeconds <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        audio.removeEventListener("seeked", check);
+        audio.removeEventListener("timeupdate", check);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const check = () => {
+        if (!audio.seeking && window.TafsirSpeech.hasReachedSeekTarget(audio.currentTime, targetSeconds)) finish();
+      };
+      const timeout = setTimeout(finish, 8000);
+      audio.addEventListener("seeked", check);
+      audio.addEventListener("timeupdate", check);
+      signal?.addEventListener("abort", finish, { once: true });
+      check();
+    });
+  }
+
   function updateWholeSurahTracker() {
+    if (wholeSurahSeekPending || elements.audioPlayer.seeking) return;
     const audio = elements.audioPlayer;
     const timingIndex = window.TafsirSpeech.findCurrentTimingIndex(
       wholeSurahTimings,
@@ -1147,7 +1195,7 @@
       }
     }
     const progress = Number.isFinite(progressEnd) && progressEnd > progressStart
-      ? (audio.currentTime - progressStart) / (progressEnd - progressStart)
+      ? window.TafsirSpeech.progressBetween(progressStart, progressEnd, audio.currentTime)
       : 0;
     updateRecitationTracker(ayah, key, progress);
   }
@@ -1305,7 +1353,13 @@
     elements.audioPlayer.pause();
     elements.audioPlayer.playsInline = true;
     elements.audioPlayer.preload = "auto"; elements.audioPlayer.referrerPolicy = "no-referrer"; elements.audioPlayer.volume = 1;
-    const fromSurahStart = !(Number(options.startVerse) > 1) || (Number(surah) === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart && !window.location.hostname.endsWith("github.io");
+    const fromSurahStart = !(Number(options.startVerse) > 1);
+    // Keep the unlock playback silent until the seek to the selected ayah
+    // has landed; otherwise the surah opening is heard (and tracked) while
+    // the tracker already shows the selected ayah. This must also apply on
+    // GitHub Pages, where the tracker/audio mismatch was reported.
+    wholeSurahSeekPending = !fromSurahStart;
+    elements.audioPlayer.muted = !fromSurahStart;
     elements.audioPlayer.src = directAudioUrl;
     const unlockPromise = elements.audioPlayer.play().catch(() => null);
     clearRecitationTracker();
@@ -1339,23 +1393,40 @@
       wholeSurahPlayback = true;
       updateRecitationTracker(firstAyah, firstKey, 0);
 
-      elements.audioPlayer.muted = false;
       elements.audioPlayer.playbackRate = 1;
       await unlockPromise;
       updateRecitationButtons();
       await waitForAudioMetadata(null, controller.signal);
       if (controller.signal.aborted) return;
       if (Number.isFinite(startSeconds) && startSeconds > 0) {
-        elements.audioPlayer.currentTime = startSeconds;
+        // GoldenQuran timings are Hafs-numbered verse starts (converted from
+        // verse end times by the alkouchi proxy); startVerse is already the
+        // Hafs verse for the selected Warsh ayah. Seek while still muted and
+        // wait until currentTime has actually reached that start, retrying
+        // once if the browser landed before it, so the first audible words,
+        // the highlighted ayah and the progress bar all agree.
+        wholeSurahSeekPending = true;
+        for (let seekAttempt = 0; seekAttempt < 2; seekAttempt += 1) {
+          elements.audioPlayer.currentTime = startSeconds;
+          await waitForAudioSeek(startSeconds, controller.signal);
+          if (controller.signal.aborted) return;
+          if (elements.audioPlayer.currentTime >= startSeconds - 0.35) break;
+        }
       }
+      wholeSurahSeekPending = false;
+      elements.audioPlayer.muted = false;
       for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
       if (controller.signal.aborted) return;
       updateRecitationButtons();
+      updateWholeSurahTracker();
+      startWholeSurahTrackerLoop();
       const progressNote = continuousQuranPlayback
         ? ` (${toArabicDigits(continuousSurahIndex + 1)} من ${toArabicDigits(continuousSurahQueue.length)})`
         : "";
       showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي${progressNote}؛ يتتبع المصحف الآية الحالية.`);
     } catch (error) {
+      wholeSurahSeekPending = false;
+      stopWholeSurahTrackerLoop();
       if (error.name === "AbortError" || controller.signal.aborted) return;
       elements.audioPlayer.muted = false;
       const fallbackStartVerse = Number(options.startVerse) || 1;
@@ -1367,7 +1438,9 @@
         if (firstAyah) updateRecitationTracker(firstAyah, `${surah}:1`, 0);
         updateRecitationButtons();
         try {
-          for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
+          wholeSurahSeekPending = false;
+      elements.audioPlayer.muted = false;
+      for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
           showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي.`);
           return;
         } catch {}
@@ -1399,6 +1472,7 @@
   }
 
   function playCurrentAudioSegment() {
+    elements.audioPlayer.muted = false;
     const segment = audioQueue[audioQueueIndex];
     if (!segment) {
       const wasContinuous = continuousQuranPlayback;
@@ -1445,6 +1519,9 @@
   }
 
   function stopAudio() {
+    wholeSurahSeekPending = false;
+    stopWholeSurahTrackerLoop();
+    elements.audioPlayer.muted = false;
     stopTafsirSpeech(false);
     if (recitationRequestController) recitationRequestController.abort();
     recitationRequestController = null;
@@ -1623,7 +1700,7 @@
   function setTafsirSpeechProgress(fraction) {
     const value = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
     const percent = Math.round(value * 100);
-    elements.tafsirSpeechProgressFill.style.width = `${percent}%`;
+    elements.tafsirSpeechProgressFill.style.width = `${(value * 100).toFixed(2)}%`;
     elements.tafsirSpeechProgressBar.setAttribute("aria-valuenow", String(percent));
   }
 
@@ -1904,6 +1981,8 @@
         : 1;
       tafsirSpeechActivePartIndex = -1;
       updateTafsirSpeechTracking();
+      wholeSurahSeekPending = false;
+      elements.audioPlayer.muted = false;
       for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
       advancingTafsirSpeech = false;
       setSpeechControls(Boolean(loadedTafsir));
@@ -2392,6 +2471,7 @@
     });
     elements.stopAudioButton.addEventListener("click", stopAudio);
     elements.audioPlayer.addEventListener("play", () => {
+      if (wholeSurahPlayback) startWholeSurahTrackerLoop();
       renderHotspots();
       updateBookRecitationPlaybackState();
       updateRecitationButtons();
@@ -2401,6 +2481,8 @@
       }
     });
     elements.audioPlayer.addEventListener("pause", () => {
+      stopWholeSurahTrackerLoop();
+      if (wholeSurahPlayback && !wholeSurahSeekPending) updateWholeSurahTracker();
       renderHotspots();
       updateBookRecitationPlaybackState();
       updateRecitationButtons();
@@ -2490,6 +2572,7 @@
       if (elements.loadRecordedTafsirButton.dataset.speechFallback === "true") { void speakTafsir(); } else { void loadRecordedTafsirAudio({ autoPlay: true }); }
     });
     elements.audioPlayer.addEventListener("play", () => {
+      if (wholeSurahPlayback) startWholeSurahTrackerLoop();
       elements.recordedTafsirAudio.pause();
     });
     elements.recordedTafsirAudio.addEventListener("play", () => {
