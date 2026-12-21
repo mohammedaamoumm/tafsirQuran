@@ -730,7 +730,7 @@
       button.addEventListener("click", () => selectAyah(ayah));
       fragment.append(button);
     });
-    elements.verseHotspots.replaceChildren(fragment);
+    elements.verseHotspots.replaceChildren(fragment); renderMushafFollowHighlight(pageAyahs, offsetX, offsetY, renderedWidth, renderedHeight, verseYScale);
   }
 
   function setBookmarkState() {
@@ -996,10 +996,10 @@
     const width = `${(value * 100).toFixed(2)}%`;
     elements.recitationProgressFill.style.width = width;
     elements.recitationProgressBar.setAttribute("aria-valuenow", String(percent));
-    elements.bookRecitationProgressFill.style.width = width;
+    elements.bookRecitationProgressFill.style.width = width;     lastRecitationProgress = value;     updateRecitationWordHighlight(value);     updateMushafFollowCursor(value);
   }
 
-  function activeReciterDisplayName() {
+  let lastRecitationProgress = 0; let recitationWordSpans = []; let recitationWordWeights = []; let activeRecitationWordIndex = -1; let mushafFollowBands = []; let mushafFollowCursor = null; let lastFollowScrollKey = ""; let queueTrackerFrame = 0; function renderRecitationWords(text) { const words = String(text || "").trim().split(/\s+/).filter(Boolean); recitationWordSpans = []; recitationWordWeights = []; activeRecitationWordIndex = -1; elements.bookRecitationText.textContent = ""; words.forEach((word, index) => { const span = document.createElement("span"); span.className = "recitation-word"; span.textContent = word; span.dataset.wordIndex = String(index); elements.bookRecitationText.appendChild(span); elements.bookRecitationText.appendChild(document.createTextNode(" ")); recitationWordSpans.push(span); const letters = word.replace(/[\u064b-\u065f\u0670\u06d6-\u06ed]/g, "").length; recitationWordWeights.push(Math.max(2, letters + 1)); }); updateRecitationWordHighlight(lastRecitationProgress); } function updateRecitationWordHighlight(progress) { if (!recitationWordSpans.length) return; const total = recitationWordWeights.reduce((sum, weight) => sum + weight, 0); let target = Math.min(0.999999, Math.max(0, progress || 0)) * total; let index = recitationWordSpans.length - 1; for (let i = 0; i < recitationWordWeights.length; i += 1) { if (target < recitationWordWeights[i]) { index = i; break; } target -= recitationWordWeights[i]; } if (index === activeRecitationWordIndex) return; activeRecitationWordIndex = index; recitationWordSpans.forEach((span, i) => { span.classList.toggle("is-read", i < index); span.classList.toggle("is-current-word", i === index); if (i === index) span.setAttribute("aria-current", "true"); else span.removeAttribute("aria-current"); }); } function ayahFollowGeometry(ayah, pageAyahs) { const LEFT = 0.032; const RIGHT = 0.968; const ys = Array.from(new Set(pageAyahs.map((item) => item.y))).sort((a, b) => a - b); const gaps = []; for (let i = 1; i < ys.length; i += 1) { const gap = ys[i] - ys[i - 1]; if (gap > 0.04 && gap < 0.16) gaps.push(gap); } gaps.sort((a, b) => a - b); const step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0.092; const previous = data.ayahs[ayah.i - 1]; const start = previous && previous.s === ayah.s && previous.page === ayah.page ? previous : null; const bands = []; if (start && ayah.y - start.y < step * 0.6) { bands.push({ left: Math.min(ayah.x, start.x), right: Math.max(ayah.x, start.x), y: ayah.y }); return { bands, step }; } let firstY; if (start) firstY = start.y; else if (previous && previous.s === ayah.s && previous.page < ayah.page) firstY = step * 1.35; else firstY = ayah.y; const lines = Math.max(0, Math.round((ayah.y - firstY) / step)); for (let line = 0; line <= lines; line += 1) { const y = firstY + line * step; const left = line === lines ? ayah.x : LEFT; const right = line === 0 && start ? start.x : RIGHT; bands.push({ left: Math.min(left, right - 0.02), right, y }); } return { bands, step }; } function renderMushafFollowHighlight(pageAyahs, offsetX, offsetY, renderedWidth, renderedHeight, verseYScale) { mushafFollowBands = []; mushafFollowCursor = null; if (edition === "madani-hafs" || !activeRecitationAyah) return; if (activeRecitationAyah.page !== page) return; const geometry = ayahFollowGeometry(activeRecitationAyah, pageAyahs); const bandHeight = geometry.step * verseYScale * renderedHeight * 0.94; geometry.bands.forEach((band) => { const element = document.createElement("div"); element.className = "ayah-follow-band"; element.setAttribute("aria-hidden", "true"); const leftPx = offsetX + band.left * renderedWidth; const rightPx = offsetX + band.right * renderedWidth; const topPx = offsetY + band.y * verseYScale * renderedHeight - bandHeight / 2; element.style.left = leftPx + "px"; element.style.top = topPx + "px"; element.style.width = Math.max(8, rightPx - leftPx) + "px"; element.style.height = bandHeight + "px"; elements.verseHotspots.appendChild(element); mushafFollowBands.push({ element, leftPx, rightPx, topPx, heightPx: bandHeight, lengthPx: Math.max(8, rightPx - leftPx) }); }); const label = document.createElement("div"); label.className = "ayah-follow-label"; label.textContent = activeRecitationAyah.s + ":" + activeRecitationAyah.a; label.style.left = offsetX + activeRecitationAyah.x * renderedWidth + "px"; label.style.top = offsetY + activeRecitationAyah.y * verseYScale * renderedHeight - bandHeight + "px"; elements.verseHotspots.appendChild(label); mushafFollowCursor = document.createElement("div"); mushafFollowCursor.className = "ayah-follow-cursor"; mushafFollowCursor.setAttribute("aria-hidden", "true"); elements.verseHotspots.appendChild(mushafFollowCursor); updateMushafFollowCursor(lastRecitationProgress); } function updateMushafFollowCursor(progress) { if (!mushafFollowCursor || !mushafFollowBands.length) return; const total = mushafFollowBands.reduce((sum, band) => sum + band.lengthPx, 0); let distance = Math.min(1, Math.max(0, progress || 0)) * total; let activeBand = mushafFollowBands[mushafFollowBands.length - 1]; let within = activeBand.lengthPx; for (const band of mushafFollowBands) { if (distance <= band.lengthPx) { activeBand = band; within = distance; break; } distance -= band.lengthPx; } mushafFollowBands.forEach((band) => { const read = band === activeBand ? within / band.lengthPx : (mushafFollowBands.indexOf(band) < mushafFollowBands.indexOf(activeBand) ? 1 : 0); band.element.style.setProperty("--ayah-read", String(Math.round(read * 100)) + "%"); }); mushafFollowCursor.style.left = activeBand.rightPx - within + "px"; mushafFollowCursor.style.top = activeBand.topPx + "px"; mushafFollowCursor.style.height = activeBand.heightPx + "px"; const follow = elements.followRecitationToggle; if (follow && follow.checked && !elements.audioPlayer.paused) { const rect = mushafFollowCursor.getBoundingClientRect(); const key = activeRecitationKey + ":" + mushafFollowBands.indexOf(activeBand); if ((rect.top < 110 || rect.bottom > window.innerHeight - 150) && key !== lastFollowScrollKey) { lastFollowScrollKey = key; window.scrollBy({ top: rect.top - window.innerHeight * 0.42, behavior: "smooth" }); } } } function scrollMushafToRecitation() { window.setTimeout(() => { const target = elements.verseHotspots.querySelector(".verse-hotspot.is-playing") || elements.pageSheet; if (!target) return; const rect = target.getBoundingClientRect(); if (rect.top < 90 || rect.bottom > window.innerHeight - 90) target.scrollIntoView({ block: "center", behavior: "smooth" }); }, 80); } function startQueueTrackerLoop() { if (queueTrackerFrame) return; const tick = () => { queueTrackerFrame = 0; if (elements.audioPlayer.paused || wholeSurahPlayback || !audioQueue.length) return; const duration = elements.audioPlayer.duration; if (Number.isFinite(duration) && duration > 0) setRecitationProgress(elements.audioPlayer.currentTime / duration); queueTrackerFrame = window.requestAnimationFrame(tick); }; queueTrackerFrame = window.requestAnimationFrame(tick); } function activeReciterDisplayName() {
     return elements.reciterSelect.value === "alkouchi-warsh"
       ? "العيون الكوشي · ورش"
       : "مشاري راشد العفاسي · حفص";
@@ -1037,7 +1037,7 @@
     } else {
       text = (ayah.text || ayah.plain || "").trim();
     }
-    elements.bookRecitationText.textContent = text;
+    renderRecitationWords(text);
     elements.bookRecitationText.hidden = !text;
     updateBookRecitationFollowButton();
     updateBookRecitationPlaybackState();
@@ -1111,7 +1111,7 @@
     updateBookRecitationIndicator(ayah, reference);
     if (changed) {
       renderHotspots();
-      if (follow && elements.followRecitationToggle.checked) followCurrentRecitation();
+      if (follow && elements.followRecitationToggle.checked) { followCurrentRecitation(); scrollMushafToRecitation(); }
     }
   }
 
@@ -2472,7 +2472,7 @@
     });
     elements.stopAudioButton.addEventListener("click", stopAudio);
     elements.audioPlayer.addEventListener("play", () => {
-      if (wholeSurahPlayback) startWholeSurahTrackerLoop();
+      if (wholeSurahPlayback) startWholeSurahTrackerLoop(); startQueueTrackerLoop();
       renderHotspots();
       updateBookRecitationPlaybackState();
       updateRecitationButtons();
@@ -2573,7 +2573,7 @@
       if (elements.loadRecordedTafsirButton.dataset.speechFallback === "true") { void speakTafsir(); } else { void loadRecordedTafsirAudio({ autoPlay: true }); }
     });
     elements.audioPlayer.addEventListener("play", () => {
-      if (wholeSurahPlayback) startWholeSurahTrackerLoop();
+      if (wholeSurahPlayback) startWholeSurahTrackerLoop(); startQueueTrackerLoop();
       elements.recordedTafsirAudio.pause();
     });
     elements.recordedTafsirAudio.addEventListener("play", () => {
