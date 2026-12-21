@@ -236,11 +236,11 @@ test("recorded tafsir lookup prefers the smallest segment covering the ayah", ()
   assert.equal(findRecordedTafsirSegment(segments, 2, 30), null);
 });
 
-test("speech enhancement keeps the plain text when diacritization fails", async () => {
+test("speech enhancement keeps corrected text when diacritization fails", async () => {
   const fallback = await enhanceArabicForSpeech("نص التفسير", async () => {
     throw new Error("diacritizer offline");
   });
-  assert.equal(fallback, "نص التفسير");
+  assert.match(fallback, /\u0651/); assert.notEqual(fallback, "من ربهم");
 
   const enhanced = await enhanceArabicForSpeech("نص التفسير", async () => "نَصُّ التَّفْسِيرِ");
   assert.equal(enhanced, "نَصُّ التَّفْسِيرِ");

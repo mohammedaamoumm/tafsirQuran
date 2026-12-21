@@ -1,4 +1,5 @@
 const express = require("express");
+const { diacritizeArabic: diacritizeArabicShared, applyPronunciationCorrections, diacriticsRatio } = require("./lib/arabic-diacritize.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { Readable } = require("node:stream");
@@ -716,7 +717,7 @@ function correctArabicWordPronunciations(text) {
 
 function applyArabicPronunciationCorrections(text) {
   if (typeof text !== "string" || !text) return text;
-  let corrected = text;
+  let corrected = applyPronunciationCorrections(text);
   for (const correction of ARABIC_PRONUNCIATION_PHRASES) {
     corrected = corrected.replace(correction.pattern, correction.vocalized);
   }
@@ -945,6 +946,13 @@ async function findTafsir(ayah, preferredBook) {
   return { found: false };
 }
 
+
+async function withDiacritizedTafsir(result) {
+  if (!result || !result.text || result.textDiacritized) return result;
+  const textDiacritized = await diacritizeArabicShared(result.text);
+  return { ...result, textDiacritized, diacriticsRatio: Math.round(diacriticsRatio(textDiacritized) * 1000) / 1000 };
+}
+
 app.get("/api/tafsir", async (request, response) => {
   const surah = Number(request.query.s);
   const ayahNumber = Number(request.query.a);
@@ -970,7 +978,7 @@ app.get("/api/tafsir", async (request, response) => {
           [requestedBook, surah, ayahNumber]
         );
         if (cached.rows[0]?.result) {
-          response.json(cached.rows[0].result);
+          response.json(await withDiacritizedTafsir(cached.rows[0].result));
           return;
         }
       } catch (error) {
@@ -994,7 +1002,7 @@ app.get("/api/tafsir", async (request, response) => {
         }
       }
     }
-    response.json(result);
+    response.json(await withDiacritizedTafsir(result));
   } catch (error) {
     console.error("Tafsir database or Shamela request failed:", error.message);
     response.status(502).json({

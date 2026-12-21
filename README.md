@@ -788,3 +788,9 @@ Issues and pull requests are welcome. Before submitting a change:
 3. Do not add images, recordings, or texts without a clear source and usage rights.
 4. Explain what changed and how you tested it.
 5. Never commit secrets, passwords, or `.env` files.
+
+## Suivi Al-Kouchi et الشكل (2026-12-21)
+
+- Les minutages GoldenQuran (numérotation Hafs, départ à la basmala) sont calibrés sur les débuts de mots mesurés dans l'audio réel du cheikh Al-Kouchi pour Al-Fatiha (page 3) et le début d'Al-Baqara jusqu'à la page 5 (`calibrateAlkouchiTimings` dans `public/tafsir-speech.js`); les autres sourates reçoivent le décalage mesuré de l'isti'adha (+2,9 s). La bande de surlignage respecte la colonne de texte étroite des pages ornées 3-4 et la première ligne des pages normales.
+- Le tafsir est affiché avec le الشكل complet (bouton « الشَّكْلُ الكَامِلُ », activé par défaut) et la voix IA lit le même texte vocalisé: diacritisation locale ichkil + corrections de prononciation partagées (`lib/arabic-diacritize.cjs`), voix lente et claire par défaut (0,85× côté lecteur, -12 % côté synthèse).
+- Déploiement Vercel: la fonction catch-all `api/[...path].mjs` expose l'API Express (tafsir, voix, état du lecteur) et le build copie `data/quran*.json` dans `public/data/`.

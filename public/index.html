@@ -8,7 +8,7 @@
     <title>تفسير القرآن | مصحف ورش</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="styles.css">
-    <script src="tafsir-speech.js" defer></script>
+    <script src="tafsir-speech.js?v=2" defer></script>
     <script src="edge-gec-v2.js?v=23" defer></script>    <script src="pages-fallback.js" defer></script>
     <script src="app.js" defer></script>    <script src="page-swipe.js?v=23" defer></script>
   </head>
@@ -283,11 +283,12 @@
                   اتبع النص المقروء تلقائيًا
                 </label>
               </div>
-              <label class="speed-control" for="speechRate">
+              <label class="tafsir-follow"><input id="tafsirDiacriticsToggle" type="checkbox" checked> الشَّكْلُ الكَامِلُ</label>
+            <label class="speed-control" for="speechRate">
                 سرعة القراءة
                 <select id="speechRate" aria-label="سرعة قراءة التفسير">
-                  <option value="0.8">هادئة</option>
-                  <option value="1" selected>عادية</option>
+                  <option value="0.7">بطيء جدًا</option><option value="0.85" selected>هادئة</option>
+                  <option value="1">عادية</option>
                   <option value="1.2">أسرع</option>
                 </select>
               </label>

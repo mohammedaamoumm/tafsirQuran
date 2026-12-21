@@ -96,6 +96,47 @@
     return Math.max(0, low - 1);
   }
 
+
+  // GoldenQuran verse timings are Hafs-numbered and start at the basmala,
+  // while Sheikh Al-Kouchi's audio files open with the isti'adha and the
+  // sheikh repeats phrases (waqf/ibtida'), so raw timings drift seconds
+  // away from the voice. The anchors below are the measured first-word
+  // starts in the actual audio (word-level transcription + silence
+  // detection, 2026-12-21) for Al-Fatiha (page 3) and the start of
+  // Al-Baqara through page 5. Later verses keep the last measured offset,
+  // and other surahs get the measured isti'adha offset only.
+  const ALKOUCHI_MEASURED_STARTS = {
+    1: { 1: 2.96, 2: 6.22, 3: 10.36, 4: 13.5, 5: 15.8, 6: 20.2, 7: 23.7 },
+    2: {
+      1: 3.79, 2: 13.36, 3: 17.2, 4: 23.12, 5: 36.34, 6: 53.56,
+      7: 74.14, 8: 88.84, 9: 99.3, 10: 112.26, 11: 125.24, 12: 134.84,
+      13: 142.06,
+    },
+  };
+  const ALKOUCHI_INTRO_OFFSET_SECONDS = 2.9;
+
+  function calibrateAlkouchiTimings(surah, timings) {
+    if (!Array.isArray(timings) || !timings.length) return timings;
+    const measured = ALKOUCHI_MEASURED_STARTS[Number(surah)];
+    if (!measured) {
+      return timings.map(([verse, start]) => [verse, Math.round((start + ALKOUCHI_INTRO_OFFSET_SECONDS) * 100) / 100]);
+    }
+    const measuredVerses = Object.keys(measured).map(Number).sort((a, b) => a - b);
+    const lastMeasured = measuredVerses[measuredVerses.length - 1];
+    const lastTiming = timings.find(([verse]) => verse === lastMeasured);
+    const tailOffset = lastTiming ? measured[lastMeasured] - lastTiming[1] : ALKOUCHI_INTRO_OFFSET_SECONDS;
+    let previousStart = 0;
+    return timings.map(([verse, start]) => {
+      const calibrated = measured[verse] !== undefined
+        ? measured[verse]
+        : start + tailOffset;
+      // Keep starts strictly increasing even if a source timing changes.
+      const value = Math.max(calibrated, previousStart + 0.05);
+      previousStart = value;
+      return [verse, Math.round(value * 100) / 100];
+    });
+  }
+
   function keysForSpan(surah, start, end, data) {
     const keys = [];
     for (let verse = start; verse <= end; verse += 1) {
@@ -810,6 +851,7 @@
   return {
     buildSpeechPlan,
     findCurrentTimingIndex,
+    calibrateAlkouchiTimings,
     progressBetween,
     hasReachedSeekTarget,
     normalizeArabic,

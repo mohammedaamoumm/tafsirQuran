@@ -3,6 +3,9 @@
    bibliothèque msedge-tts (signature Sec-MS-GEC v2) côté serveur.
    GET /api/tts?text=...&voice=ar-SA-HamedNeural&rate=0 -> MP3 (CORS). */
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+import diacritizeModule from "../lib/arabic-diacritize.cjs";
+
+const { diacritizeArabic } = diacritizeModule;
 
 const ALLOWED_VOICES = new Set([
   "ar-SA-HamedNeural", "ar-EG-ShakirNeural", "ar-QA-MoazNeural",
@@ -31,7 +34,7 @@ async function synthesize(text, voice, ratePercent) {
   const tts = new MsEdgeTTS();
   await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
   const rate = `${ratePercent >= 0 ? "+" : ""}${ratePercent}%`;
-  const { audioStream } = tts.toStream(escapeXml(text), { rate, pitch: "+0Hz", volume: "+0%" });
+  const { audioStream } = tts.toStream(escapeXml(text), { rate, pitch: "-2Hz", volume: "+0%" });
   const chunks = [];
   for await (const chunk of audioStream) chunks.push(chunk);
   const audio = Buffer.concat(chunks);
@@ -50,7 +53,7 @@ async function handler(request) {
   const url = new URL(request.url);
   let text = url.searchParams.get("text") || "";
   let voice = url.searchParams.get("voice") || "ar-SA-HamedNeural";
-  let rate = Number(url.searchParams.get("rate") || 0);
+  let rate = Number(url.searchParams.get("rate") ?? -12);
   if (request.method === "POST") {
     const body = await request.json().catch(() => ({}));
     text = body.text || text;
@@ -63,9 +66,10 @@ async function handler(request) {
       { headers: { ...headers, "Content-Type": "application/json" } });
   }
   if (!ALLOWED_VOICES.has(voice)) voice = "ar-SA-HamedNeural";
-  rate = Math.max(-50, Math.min(100, Number.isFinite(rate) ? rate : 0));
+  rate = Math.max(-50, Math.min(100, Number.isFinite(rate) ? rate : -12));
   try {
-    const audio = await synthesize(text, voice, rate);
+    const vocalized = await diacritizeArabic(text);
+    const audio = await synthesize(vocalized, voice, rate);
     return new Response(audio, { headers: { ...headers, "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" } });
   } catch (error) {
     return new Response(JSON.stringify({ error: String((error && error.message) || error) }),
