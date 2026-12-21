@@ -1348,7 +1348,7 @@
       if (Number.isFinite(startSeconds) && startSeconds > 0) {
         elements.audioPlayer.currentTime = startSeconds;
       }
-      await elements.audioPlayer.play().catch(async (playError) => { if (playError && playError.name === "AbortError") { await new Promise((resolve) => setTimeout(resolve, 450)); await elements.audioPlayer.play(); } else { throw playError; } });
+      for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
       if (controller.signal.aborted) return;
       updateRecitationButtons();
       const progressNote = continuousQuranPlayback
@@ -1367,7 +1367,7 @@
         if (firstAyah) updateRecitationTracker(firstAyah, `${surah}:1`, 0);
         updateRecitationButtons();
         try {
-          await elements.audioPlayer.play().catch(async (playError) => { if (playError && playError.name === "AbortError") { await new Promise((resolve) => setTimeout(resolve, 450)); await elements.audioPlayer.play(); } else { throw playError; } });
+          for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
           showStatus(`تُتلى سورة ${getSurah(surah)?.name} برواية ورش بصوت العيون الكوشي.`);
           return;
         } catch {}
@@ -1895,7 +1895,7 @@
           tafsirSpeechRequestController = null;
         }
         if (segment.startSeconds !== undefined) {
-          elements.audioPlayer.currentTime = segment.startSeconds;
+          elements.audioPlayer.currentTime = segment.startSeconds; if (segment.startSeconds > 0) await new Promise((resolve) => { const done = () => resolve(); elements.audioPlayer.addEventListener("seeked", done, { once: true }); elements.audioPlayer.addEventListener("canplay", done, { once: true }); setTimeout(done, 8000); });
         }
       }
       if (sequence !== tafsirSpeechSequence || !tafsirSpeechActive) return;
@@ -1904,7 +1904,7 @@
         : 1;
       tafsirSpeechActivePartIndex = -1;
       updateTafsirSpeechTracking();
-      await elements.audioPlayer.play().catch(async (playError) => { if (playError && playError.name === "AbortError") { await new Promise((resolve) => setTimeout(resolve, 450)); await elements.audioPlayer.play(); } else { throw playError; } });
+      for (let attempt = 0; ; attempt += 1) { try { await elements.audioPlayer.play(); break; } catch (playError) { if (!playError || playError.name !== "AbortError" || attempt >= 6) throw playError; await new Promise((resolve) => setTimeout(resolve, 600)); } }
       advancingTafsirSpeech = false;
       setSpeechControls(Boolean(loadedTafsir));
       if (segment.type === "quran") {
@@ -1915,7 +1915,7 @@
     } catch (error) {
       if (error.name === "AbortError" || sequence !== tafsirSpeechSequence) return;
       if (activeTafsirSpeechSegment?.type === "text" && window.TafsirPagesFallback) {
-        speakTafsirWithBrowserVoice(activeTafsirSpeechSegment, sequence);
+        speakTafsirWithBrowserVoice(activeTafsirSpeechSegment, sequence); return; return; return;
         return;
       }
       failTafsirSpeech(error, sequence);
