@@ -68,6 +68,22 @@
       .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
   }
 
+  function progressBetween(startSeconds, endSeconds, currentSeconds) {
+    const start = Number(startSeconds);
+    const end = Number(endSeconds);
+    const current = Number(currentSeconds);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(current) || end <= start) return 0;
+    return Math.max(0, Math.min(1, (current - start) / (end - start)));
+  }
+
+  function hasReachedSeekTarget(currentSeconds, targetSeconds, toleranceSeconds = 0.05) {
+    const current = Number(currentSeconds);
+    const target = Number(targetSeconds);
+    const tolerance = Number(toleranceSeconds);
+    if (!Number.isFinite(current) || !Number.isFinite(target)) return false;
+    return current >= target - (Number.isFinite(tolerance) ? Math.max(0, tolerance) : 0);
+  }
+
   function findCurrentTimingIndex(timings, currentTime) {
     if (!timings.length) return -1;
     let low = 0;
@@ -794,6 +810,8 @@
   return {
     buildSpeechPlan,
     findCurrentTimingIndex,
+    progressBetween,
+    hasReachedSeekTarget,
     normalizeArabic,
     parseVerseReference,
   };
