@@ -20,6 +20,31 @@
     },
   };
 
+  async function fetchWithRetry(url, options = {}, { signal, timeoutMs = 15000, attempts = 3 } = {}) {
+    let lastError;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const controller = new AbortController();
+      const onAbort = () => controller.abort(signal?.reason);
+      if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        if (response.ok || response.status < 500 || attempt === attempts - 1) return response;
+        lastError = new Error(`HTTP ${response.status}`);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        lastError = error;
+        if (attempt === attempts - 1) throw error;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+    throw lastError || new Error("fetch failed");
+  }
+
   function normalizeArabic(value) {
     return String(value || "")
       .normalize("NFKC")
@@ -50,7 +75,7 @@
   }
 
   async function callShamela(name, args, signal) {
-    const response = await fetch("https://mcp.shamela.ws", {
+    const response = await fetchWithRetry("https://mcp.shamela.ws", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -62,8 +87,7 @@
         method: "tools/call",
         params: { name, arguments: args },
       }),
-      signal,
-    });
+      }, { signal, timeoutMs: 10000, attempts: 2 });
     if (!response.ok) {
       throw new Error("تعذر الاتصال بالمكتبة الشاملة.");
     }
@@ -122,7 +146,7 @@
     };
   }
 
-  async function loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal }) {     const book = TAFSIR_BOOKS[source] || TAFSIR_BOOKS["ibn-kathir"];     if (!hafsSurah || !hafsVerse) return { found: false };     const response = await fetch(       `https://api.quran.com/api/v4/tafsirs/${book.quranComId}/by_ayah/${hafsSurah}:${hafsVerse}`,       { signal },     );     if (!response.ok) throw new Error("تعذر الوصول إلى مصدر التفسير.");     const data = await response.json();     const html = data?.tafsir?.text || "";     const doc = new DOMParser().parseFromString(html, "text/html");     const text = (doc.body.textContent || "").replace(/\s+/g, " ").trim();     if (!text) return { found: false };     return {       found: true,       title: book.title,       author: book.author,       text,       citation: {         label: `${book.title} — ${book.author} (Quran.com)`,         url: `https://quran.com/${hafsSurah}:${hafsVerse}/tafsirs/${book.quranComSlug}`,       },     };   }    async function loadTafsirDirect({ source, matchingText, hafsSurah, hafsVerse, signal }) {     try {       const result = await loadTafsirFromShamela({ source, matchingText, signal });       if (result.found) return result;     } catch (error) {       if (error.name === "AbortError") throw error;     }     return loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal });   }    async function loadTafsirFromShamela({ source, matchingText, signal }) {
+  async function loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal }) {     const book = TAFSIR_BOOKS[source] || TAFSIR_BOOKS["ibn-kathir"];     if (!hafsSurah || !hafsVerse) return { found: false };     const response = await fetchWithRetry(       `https://api.quran.com/api/v4/tafsirs/${book.quranComId}/by_ayah/${hafsSurah}:${hafsVerse}`,       {}, { signal, timeoutMs: 10000, attempts: 3 },     );     if (!response.ok) throw new Error("تعذر الوصول إلى مصدر التفسير.");     const data = await response.json();     const html = data?.tafsir?.text || "";     const doc = new DOMParser().parseFromString(html, "text/html");     const text = (doc.body.textContent || "").replace(/\s+/g, " ").trim();     if (!text) return { found: false };     return {       found: true,       title: book.title,       author: book.author,       text,       citation: {         label: `${book.title} — ${book.author} (Quran.com)`,         url: `https://quran.com/${hafsSurah}:${hafsVerse}/tafsirs/${book.quranComSlug}`,       },     };   }    async function loadTafsirDirect({ source, matchingText, hafsSurah, hafsVerse, signal }) {     try {       const result = await loadTafsirFromShamela({ source, matchingText, signal });       if (result.found) return result;     } catch (error) {       if (error.name === "AbortError") throw error;     }     return loadTafsirFromQuranCom({ source, hafsSurah, hafsVerse, signal });   }    async function loadTafsirFromShamela({ source, matchingText, signal }) {
     const keys = Object.keys(TAFSIR_BOOKS);
     const start = Math.max(0, keys.indexOf(source));
     const orderedKeys = [...keys.slice(start), ...keys.slice(0, start)];
@@ -283,5 +307,36 @@ Path:ssml
     return controller;
   }
 
-  async function findRecordedTafsir(surahNumber, startVerse, endVerse, surahs) {   const normalizeDigits = (value) => String(value || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));   const parseRange = (title) => {     const match = normalizeDigits(title).match(/(\d+)\s*(?:-|إلى|الى)\s*(\d+)/);     return match ? { start: Number(match[1]), end: Number(match[2]) } : null;   };   const surahNames = (surahs || []).map((surah) => normalizeArabic(surah.name));   const identifySurah = (title) => {     const normalized = normalizeArabic(normalizeDigits(title));     const byNumber = normalized.match(/سورة\s*(\d{1,3})/);     if (byNumber && Number(byNumber[1]) >= 1 && Number(byNumber[1]) <= 114) return Number(byNumber[1]);     for (let i = 0; i < surahNames.length; i += 1) {       if (surahNames[i] && normalized.includes(surahNames[i])) return i + 1;     }     return null;   };   const items = [];   for (let pageNumber = 1; pageNumber <= 10; pageNumber += 1) {     const url = `https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main/get-author-items/2827792/audios/ar/ar/${pageNumber}/50/json`;     const response = await fetch(url);     if (!response.ok) throw new Error("تعذر الاتصال بـ IslamHouse.");     const payload = await response.json();     if (!Array.isArray(payload?.data)) throw new Error("استجابة IslamHouse غير صالحة.");     items.push(...payload.data);     if (!payload.links?.next) break;   }   const surahData = (surahs || []).find((surah) => surah.n === surahNumber);   const segments = [];   for (const item of items) {     if (!normalizeArabic(item.title || "").includes(normalizeArabic("تفسير ابن كثير"))) continue;     for (const attachment of item.attachments || []) {       if (attachment.extension_type?.toUpperCase() !== "MP3" || !/^https:\/\/d1\.islamhouse\.com\/data\/ar\/ih_sounds\//.test(attachment.url || "")) continue;       const description = String(attachment.description || "");       const matchedSurah = identifySurah(description) || identifySurah(item.title);       if (matchedSurah !== surahNumber) continue;       const range = description.match(/[\[({]\s*([\d٠-٩۰-۹]+)\s*(?:[-–—]|إلى|الى)\s*([\d٠-٩۰-۹]+|آخر\s+السورة)\s*[\])}]/);       const single = range ? null : description.match(/الآي[ةه]\s*[\[({]\s*([\d٠-٩۰-۹]+)\s*[\])}]/);       let start;       let end;       if (range) { start = Number(normalizeDigits(range[1])); end = /آخر\s+السورة/.test(range[2]) ? (surahData?.ayahsHafs || start) : Number(normalizeDigits(range[2])); }       else if (single) { start = Number(normalizeDigits(single[1])); end = start; }       else { start = 1; end = surahData?.ayahsHafs || 1; }       if (!Number.isInteger(start) || start < 1 || end < start) continue;       const publisher = item.prepared_by?.find((person) => person.kind === "source");       segments.push({ itemId: item.id, itemTitle: item.title, itemUrl: `https://islamhouse.com/ar/audios/${item.id}/`, author: "محمد علي محمد ثاني", publisher: publisher?.title || "IslamHouse", surah: surahNumber, surahName: surahData?.name || "", start, end, description, audioUrl: attachment.url });     }   }   const segment = segments.filter((item) => item.start <= startVerse && item.end >= endVerse).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0];   return segment ? { found: true, ...segment } : { found: false }; } window.TafsirPagesFallback = { loadTafsirDirect, speak, findRecordedTafsir };
+  let islamHouseItemsPromise = null;
+
+  function loadIslamHouseItems() {
+    if (!islamHouseItemsPromise) {
+      islamHouseItemsPromise = (async () => {
+        const pageUrl = (pageNumber) => `https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main/get-author-items/2827792/audios/ar/ar/${pageNumber}/50/json`;
+        const loadPage = async (pageNumber) => {
+          const response = await fetchWithRetry(pageUrl(pageNumber), {}, { timeoutMs: 12000, attempts: 3 });
+          if (!response.ok) throw new Error("تعذر الاتصال بمكتبة IslamHouse.");
+          return response.json();
+        };
+        const first = await loadPage(1);
+        const items = [...(first.data || [])];
+        if (first.links?.next) {
+          const rest = await Promise.allSettled(
+            Array.from({ length: 9 }, (_, index) => loadPage(index + 2)),
+          );
+          for (const page of rest) {
+            if (page.status === "fulfilled") items.push(...(page.value.data || []));
+          }
+        }
+        if (!items.length) throw new Error("تعذر الاتصال بمكتبة IslamHouse.");
+        return items;
+      })().catch((error) => {
+        islamHouseItemsPromise = null;
+        throw error;
+      });
+    }
+    return islamHouseItemsPromise;
+  }
+
+  async function findRecordedTafsir(surahNumber, startVerse, endVerse, surahs) {   const normalizeDigits = (value) => String(value || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));   const parseRange = (title) => {     const match = normalizeDigits(title).match(/(\d+)\s*(?:-|إلى|الى)\s*(\d+)/);     return match ? { start: Number(match[1]), end: Number(match[2]) } : null;   };   const surahNames = (surahs || []).map((surah) => normalizeArabic(surah.name));   const identifySurah = (title) => {     const normalized = normalizeArabic(normalizeDigits(title));     const byNumber = normalized.match(/سورة\s*(\d{1,3})/);     if (byNumber && Number(byNumber[1]) >= 1 && Number(byNumber[1]) <= 114) return Number(byNumber[1]);     for (let i = 0; i < surahNames.length; i += 1) {       if (surahNames[i] && normalized.includes(surahNames[i])) return i + 1;     }     return null;   };   const items = await loadIslamHouseItems();   const surahData = (surahs || []).find((surah) => surah.n === surahNumber);   const segments = [];   for (const item of items) {     if (!normalizeArabic(item.title || "").includes(normalizeArabic("تفسير ابن كثير"))) continue;     for (const attachment of item.attachments || []) {       if (attachment.extension_type?.toUpperCase() !== "MP3" || !/^https:\/\/d1\.islamhouse\.com\/data\/ar\/ih_sounds\//.test(attachment.url || "")) continue;       const description = String(attachment.description || "");       const matchedSurah = identifySurah(description) || identifySurah(item.title);       if (matchedSurah !== surahNumber) continue;       const range = description.match(/[\[({]\s*([\d٠-٩۰-۹]+)\s*(?:[-–—]|إلى|الى)\s*([\d٠-٩۰-۹]+|آخر\s+السورة)\s*[\])}]/);       const single = range ? null : description.match(/الآي[ةه]\s*[\[({]\s*([\d٠-٩۰-۹]+)\s*[\])}]/);       let start;       let end;       if (range) { start = Number(normalizeDigits(range[1])); end = /آخر\s+السورة/.test(range[2]) ? (surahData?.ayahsHafs || start) : Number(normalizeDigits(range[2])); }       else if (single) { start = Number(normalizeDigits(single[1])); end = start; }       else { start = 1; end = surahData?.ayahsHafs || 1; }       if (!Number.isInteger(start) || start < 1 || end < start) continue;       const publisher = item.prepared_by?.find((person) => person.kind === "source");       segments.push({ itemId: item.id, itemTitle: item.title, itemUrl: `https://islamhouse.com/ar/audios/${item.id}/`, author: "محمد علي محمد ثاني", publisher: publisher?.title || "IslamHouse", surah: surahNumber, surahName: surahData?.name || "", start, end, description, audioUrl: attachment.url });     }   }   const segment = segments.filter((item) => item.start <= endVerse && item.end >= startVerse).sort((a, b) => Number(!(a.start <= startVerse && a.end >= endVerse)) - Number(!(b.start <= startVerse && b.end >= endVerse)) || (a.end - a.start) - (b.end - b.start))[0];   return segment ? { found: true, ...segment } : { found: false }; } window.TafsirPagesFallback = { loadTafsirDirect, speak, findRecordedTafsir };
 })();
