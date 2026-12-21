@@ -13,6 +13,8 @@ const {
 const {
   buildSpeechPlan,
   findCurrentTimingIndex,
+  hasReachedSeekTarget,
+  progressBetween,
   parseVerseReference,
 } = require("../public/tafsir-speech");
 
@@ -21,6 +23,24 @@ function getHafsAyah(surah, verse) {
     ayah.hafs.surah === surah && ayah.hafs.start === verse && ayah.hafs.end === verse
   );
 }
+
+test("tracks Al-Baqara Warsh ayah 7 at its Hafs-numbered GoldenQuran start", () => {
+  // Warsh 2:7 (page 5) is Hafs 2:8; the alkouchi timings proxy converts
+  // GoldenQuran verse end times to Hafs-numbered starts: 78.91s-89.97s.
+  const timings = [[7, 66.57], [8, 78.91], [9, 89.97]];
+  assert.equal(findCurrentTimingIndex(timings, 78.9), 0);
+  assert.equal(findCurrentTimingIndex(timings, 78.91), 1);
+  assert.equal(findCurrentTimingIndex(timings, 89.97), 2);
+  assert.equal(progressBetween(78.91, 89.97, 78.91), 0);
+  assert.ok(Math.abs(progressBetween(78.91, 89.97, 84.44) - 0.5) < 1e-9);
+  assert.equal(progressBetween(78.91, 89.97, 89.97), 1);
+  assert.equal(progressBetween(78.91, 89.97, 70), 0);
+  assert.equal(progressBetween(89.97, 78.91, 84.44), 0);
+  assert.equal(hasReachedSeekTarget(0, 78.91), false);
+  assert.equal(hasReachedSeekTarget(78.5, 78.91), false);
+  assert.equal(hasReachedSeekTarget(78.91, 78.91), true);
+  assert.equal(hasReachedSeekTarget(79.2, 78.91), true);
+});
 
 function tafsirWithText(text) {
   return {
