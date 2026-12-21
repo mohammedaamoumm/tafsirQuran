@@ -1953,7 +1953,7 @@
       recordedTafsirRequestController.abort();
       recordedTafsirRequestController = null;
     }
-    recordedTafsirDetails = null;
+    delete elements.loadRecordedTafsirButton.dataset.speechFallback; recordedTafsirDetails = null;
     elements.recordedTafsirAudio.pause();
     elements.recordedTafsirAudio.removeAttribute("src");
     elements.recordedTafsirAudio.load();
@@ -2039,8 +2039,8 @@
           requestContext !== getTafsirContextKey()) return;
       if (!result.found) {
         elements.recordedTafsirAudioStatus.textContent =
-          "التسجيل غير متوفر في المصدر لهذه الآية؛ لم يُستخدم صوت بديل.";
-        setRecordedTafsirButton("لا يوجد تسجيل لهذه الآية", true);
+          "التسجيل غير متوفر في المصدر لهذه الآية؛ يمكنك الاستماع بصوت عربي اصطناعي.";
+        elements.loadRecordedTafsirButton.dataset.speechFallback = "true"; setRecordedTafsirButton("▶ استمع بصوت عربي اصطناعي", false);
         return;
       }
 
@@ -2051,7 +2051,7 @@
 
       const verseRange = `${toArabicDigits(result.start)}–${toArabicDigits(result.end)}`;
       const status = `تسجيل بصوت ${result.author} · ${result.surahName}، الآيات ${verseRange}. يبدأ الملف من بداية هذا المقطع؛ لا تتوفر توقيتات داخلية لكل آية.`;
-      recordedTafsirDetails = { status };
+      delete elements.loadRecordedTafsirButton.dataset.speechFallback; recordedTafsirDetails = { status };
       elements.recordedTafsirAudio.src = audioUrl.href;
       elements.recordedTafsirAudio.hidden = false;
       elements.recordedTafsirAudio.load();
@@ -2487,7 +2487,7 @@
     elements.loadTafsirButton.addEventListener("click", loadTafsir);
     elements.openTafsirDialogButton.addEventListener("click", openTafsirDialog);
     elements.loadRecordedTafsirButton.addEventListener("click", () => {
-      void loadRecordedTafsirAudio({ autoPlay: true });
+      if (elements.loadRecordedTafsirButton.dataset.speechFallback === "true") { void speakTafsir(); } else { void loadRecordedTafsirAudio({ autoPlay: true }); }
     });
     elements.audioPlayer.addEventListener("play", () => {
       elements.recordedTafsirAudio.pause();
