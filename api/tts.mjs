@@ -2,7 +2,7 @@
    professionnelle ar-SA-HamedNeural via Microsoft Edge read-aloud,
    appelé côté serveur avec le jeton Sec-MS-GEC v2.
    GET /api/tts?text=...&voice=ar-SA-HamedNeural&rate=0 -> MP3 (CORS). */
-import { generateGec, TRUSTED_CLIENT_TOKEN, GEC_VERSION } from "../cloudflare/tts-worker.js";
+import WebSocket from "ws"; import { generateGec, TRUSTED_CLIENT_TOKEN, GEC_VERSION } from "../cloudflare/tts-worker.js";
 
 const ALLOWED_VOICES = new Set([
   "ar-SA-HamedNeural", "ar-EG-ShakirNeural", "ar-QA-MoazNeural",
@@ -33,7 +33,7 @@ function synthesize(text, voice, ratePercent) {
     const url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
       + `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&ConnectionId=${connectionId}`
       + `&Sec-MS-GEC=${generateGec()}&Sec-MS-GEC-Version=${GEC_VERSION}`;
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0", "Origin": "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold" } });
     ws.binaryType = "arraybuffer";
     const chunks = [];
     const timer = setTimeout(() => { try { ws.close(); } catch (e) {} reject(new Error("edge-timeout")); }, 25000);
