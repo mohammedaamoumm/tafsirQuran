@@ -44,7 +44,7 @@
 - التنقل بالسورة أو الجزء أو الحزب أو رقم الصفحة أو مرجع آية.
 - نقاط تفاعلية لآيات طبعة ورش حسب الإحداثيات المتاحة؛ وفي طبعة المدينة تُختار الآية من قائمة الصفحة أو البحث.
 - اختيار الآية من الصورة أو القائمة يحدّث هدف التلاوة والتفسير معًا.
-- علامات مرجعية، وحفظ آخر موضع، ووضع ليلي، وحجم قراءة قابل للتغيير، وأرقام غربية أو عربية شرقية.
+- علامات مرجعية، وحفظ آخر موضع، ووضع ليلي، وحجم قراءة قابل للتغيير، والأرقام العربية الغربية (0123456789) أو الأرقام العربية الشرقية (٠١٢٣٤٥٦٧٨٩).
 - واجهة متجاوبة للحاسوب والهاتف، مع دعم لوحة المفاتيح وقارئ الشاشة في العناصر الأساسية.
 
 #### التلاوة والتتبّع
@@ -458,7 +458,7 @@ This is a development project, not a scholarly certification of Quran editions, 
 - Navigation by surah, juz, hizb, page number, or verse reference.
 - Interactive Warsh verse hotspots where coordinates are available; in the Madani edition, select a verse from the page list or search.
 - Selecting a verse updates both the recitation and tafsir targets.
-- Bookmarks, last-read position, dark mode, adjustable reading size, and Western or Arabic-Indic digits.
+- Bookmarks, last-read position, dark mode, adjustable reading size, and Western Arabic numerals (0123456789) or Eastern Arabic numerals (٠١٢٣٤٥٦٧٨٩).
 - Responsive layout for desktop and mobile, with keyboard and screen-reader support for core controls.
 
 #### Recitation and tracking
