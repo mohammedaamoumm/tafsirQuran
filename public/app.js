@@ -1285,7 +1285,7 @@
     void startAlKouchiSurah(recitationSurah, { startVerse: recitationVerse });
   }
 
-  async function startAlKouchiSurah(surah, options = {}) { if (window.location.hostname.endsWith("github.io")) { const pagesStartVerse = Number(surah) === 1 && (Number(options.startVerse) || 1) <= 2 ? 1 : (Number(options.startVerse) || 1); const pagesStartKey = `${surah}:${pagesStartVerse}`; const pagesKeys = options.continuous ? getHafsKeysFrom(pagesStartKey) : getHafsKeysFrom(pagesStartKey).filter((key) => key.startsWith(`${surah}:`)); wholeSurahPlayback = false; wholeSurahTimings = []; elements.audioPlayer.muted = false; showStatus("تعذر توقيت القارئ؛ تُتلى الآيات بصوت مشاري راشد العفاسي."); startHafsAudioQueue(pagesKeys, { continuous: Boolean(options.continuous) }); return; }
+  async function startAlKouchiSurah(surah, options = {}) { if (window.location.hostname.endsWith("github.io") && false) { const pagesStartVerse = Number(surah) === 1 && (Number(options.startVerse) || 1) <= 2 ? 1 : (Number(options.startVerse) || 1); const pagesStartKey = `${surah}:${pagesStartVerse}`; const pagesKeys = options.continuous ? getHafsKeysFrom(pagesStartKey) : getHafsKeysFrom(pagesStartKey).filter((key) => key.startsWith(`${surah}:`)); wholeSurahPlayback = false; wholeSurahTimings = []; elements.audioPlayer.muted = false; showStatus("تعذر توقيت القارئ؛ تُتلى الآيات بصوت مشاري راشد العفاسي."); startHafsAudioQueue(pagesKeys, { continuous: Boolean(options.continuous) }); return; }
     if (recitationRequestController) recitationRequestController.abort();
     elements.recordedTafsirAudio.pause();
     const controller = new AbortController();
@@ -1301,11 +1301,11 @@
       continuousSurahIndex = 0;
     }
     audioQueue = [];
-    const directAudioUrl = `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
+    const directAudioUrl = window.location.hostname.endsWith("github.io") ? `https://cdn.mp3quran.net/audio/laayoun-kouchi/r1/${String(surah).padStart(3, "0")}.mp3` : `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
     elements.audioPlayer.pause();
     elements.audioPlayer.playsInline = true;
     elements.audioPlayer.preload = "auto"; elements.audioPlayer.referrerPolicy = "no-referrer"; elements.audioPlayer.volume = 1;
-    const fromSurahStart = !(Number(options.startVerse) > 1) || (Number(surah) === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart;
+    const fromSurahStart = !(Number(options.startVerse) > 1) || (Number(surah) === 1 && Number(options.startVerse) <= 2);  elements.audioPlayer.muted = !fromSurahStart && !window.location.hostname.endsWith("github.io");
     elements.audioPlayer.src = directAudioUrl;
     const unlockPromise = elements.audioPlayer.play().catch(() => null);
     clearRecitationTracker();
@@ -1359,7 +1359,7 @@
       if (error.name === "AbortError" || controller.signal.aborted) return;
       elements.audioPlayer.muted = false;
       const fallbackStartVerse = Number(options.startVerse) || 1;
-      if (fromSurahStart) {
+      if (true) {
         wholeSurahPlayback = true;
         wholeSurahTimings = [];
         wholeSurahNumber = surah;
