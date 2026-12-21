@@ -32,10 +32,10 @@ function cookieHeaderFromResponse(response) {
 async function goldenQuranSession() {
   if (sessionCache && Date.now() - sessionCache.createdAt < 10 * 60 * 1000) return sessionCache;
   const csrfResponse = await fetch(`${GOLDEN_QURAN_ORIGIN}/preferences/csrf/`, {
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "Accept-Language": "ar,en;q=0.9", Referer: `${GOLDEN_QURAN_ORIGIN}/` },
   });
   if (!csrfResponse.ok) throw new Error(`goldenquran-csrf-${csrfResponse.status}`);
-  const { csrfToken } = await csrfResponse.json();
+  const csrfText = await csrfResponse.text(); const csrfToken = (csrfText.match(/"csrfToken"\s*:\s*"([^"]+)"/) || [])[1]; if (!csrfToken) throw new Error(`goldenquran-csrf-empty-${csrfResponse.status}`);
   let cookie = cookieHeaderFromResponse(csrfResponse);
   const preferenceResponse = await fetch(`${GOLDEN_QURAN_ORIGIN}/preferences/`, {
     method: "POST",
