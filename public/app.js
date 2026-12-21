@@ -31,7 +31,7 @@
       "openTafsirDialogButton", "tafsirDialog", "tafsirDialogTitle", "tafsirDialogContent",
       "loadRecordedTafsirButton", "recordedTafsirAudioStatus", "recordedTafsirAudio",
       "recordedTafsirSource", "recordedTafsirFileSource",
-      "pauseSpeechButton", "resumeSpeechButton", "stopSpeechButton", "speechRate", "tafsirDiacriticsToggle",
+      "pauseSpeechButton", "resumeSpeechButton", "stopSpeechButton", "speechRate", "tafsirDiacriticsToggle", "mushafColumn", "fullscreenPageButton", "exitFullscreenButton",
       "speechVoiceNote", "tafsirRecitationSource", "tafsirSpeechTracker",
       "tafsirSpeechNowText", "tafsirSpeechProgressBar", "tafsirSpeechProgressFill",
       "followTafsirSpeechToggle",
@@ -2625,6 +2625,61 @@
       if (loadedTafsir) displayTafsir(loadedTafsir);
     });
   }
+  // Mobile fullscreen for the mushaf page. Native Fullscreen API first
+  // (Android/desktop); iOS Safari has no element fullscreen, so fall back
+  // to an immersive fixed overlay. Swipe (page-swipe.js) and the tracker
+  // band live inside the panel/page sheet, so both keep working; the band
+  // is re-rendered after resize because its geometry is in pixels.
+  function isMushafFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement)
+      || elements.mushafColumn?.classList.contains("mushaf-immersive");
+  }
+  function refreshFollowBandSoon() {
+    window.requestAnimationFrame(() => {
+      if (typeof renderMushafFollowHighlight === "function") renderMushafFollowHighlight();
+    });
+  }
+  function enterImmersiveFallback() {
+    elements.mushafColumn.classList.add("mushaf-immersive");
+    document.body.classList.add("mushaf-immersive-lock");
+    refreshFollowBandSoon();
+  }
+  async function enterMushafFullscreen() {
+    const panel = elements.mushafColumn;
+    if (!panel) return;
+    try {
+      if (panel.requestFullscreen) {
+        await panel.requestFullscreen({ navigationUI: "hide" });
+      } else if (panel.webkitRequestFullscreen) {
+        panel.webkitRequestFullscreen();
+      } else {
+        enterImmersiveFallback();
+      }
+    } catch {
+      enterImmersiveFallback();
+    }
+    refreshFollowBandSoon();
+  }
+  async function exitMushafFullscreen() {
+    elements.mushafColumn?.classList.remove("mushaf-immersive");
+    document.body.classList.remove("mushaf-immersive-lock");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
+    } catch { /* already exited */ }
+    refreshFollowBandSoon();
+  }
+  elements.fullscreenPageButton?.addEventListener("click", () => {
+    if (isMushafFullscreen()) exitMushafFullscreen();
+    else enterMushafFullscreen();
+  });
+  elements.exitFullscreenButton?.addEventListener("click", exitMushafFullscreen);
+  document.addEventListener("fullscreenchange", refreshFollowBandSoon);
+  document.addEventListener("webkitfullscreenchange", refreshFollowBandSoon);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && elements.mushafColumn?.classList.contains("mushaf-immersive")) exitMushafFullscreen();
+  });
+  window.addEventListener("resize", refreshFollowBandSoon);
   elements.fontDownButton.addEventListener("click", () => changeReadingScale(-0.1));
     elements.fontUpButton.addEventListener("click", () => changeReadingScale(0.1));
     elements.themeButton.addEventListener("click", () => {

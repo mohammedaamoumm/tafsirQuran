@@ -7,7 +7,7 @@
     <meta name="description" content="اقرأ المصحف المغربي برواية ورش، واستمع للتلاوة، واطلب التفسير من المكتبة الشاملة.">
     <title>تفسير القرآن | مصحف ورش</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=2">
     <script src="tafsir-speech.js?v=2" defer></script>
     <script src="edge-gec-v2.js?v=23" defer></script>    <script src="pages-fallback.js" defer></script>
     <script src="app.js" defer></script>    <script src="page-swipe.js?v=23" defer></script>
@@ -110,13 +110,15 @@
             </div>
           </aside>
 
-          <section class="mushaf-column" aria-label="صفحة المصحف">
+          <section class="mushaf-column" id="mushafColumn" aria-label="صفحة المصحف">
+        <button class="exit-fullscreen-button" id="exitFullscreenButton" type="button" aria-label="الخروج من ملء الشاشة">✕ خروج</button>
             <div class="page-heading">
               <div>
                 <p class="eyebrow" id="pageSurahLabel">المصحف الشريف</p>
                 <h2 id="pageTitleLabel">الصفحة —</h2>
               </div>
               <div class="page-heading-actions">
+            <button class="ghost-button fullscreen-button" id="fullscreenPageButton" type="button" aria-label="ملء الشاشة">⛶ ملء الشاشة</button>
                 <button class="page-arrow page-arrow-compact" id="headerPreviousPageButton" type="button" aria-label="الصفحة السابقة" title="الصفحة السابقة">
                   <span class="page-arrow-icon" aria-hidden="true">→</span>
                 </button>

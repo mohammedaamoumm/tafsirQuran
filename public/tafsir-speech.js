@@ -820,6 +820,11 @@
     return candidates.find((record) => wordsMatchAt(tokens, tokenIndex, record.words)) || null;
   }
 
+  // الشكل contract: the caller passes the fully diacritized tafsir text
+  // (app.js displayedTafsirText -> textDiacritized), so every commentary
+  // segment below carries the vocalized text into the TTS input
+  // (/api/tafsir-speech, re-diacritized + pronunciation-corrected on the
+  // server; api/tts.mjs diacritizes before Edge TTS as well).
   function buildSpeechPlan(tafsir, data, selectedAyah, selectedHafsKey, simpleQuran = null) {
     const segments = [];
     const sourceText = `المصدر: ${tafsir.title}، المؤلف ${tafsir.author}. ${tafsir.citation.label}.`;

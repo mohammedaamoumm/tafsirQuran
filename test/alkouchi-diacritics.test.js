@@ -33,3 +33,16 @@ test("diacritics ratio distinguishes vocalized from plain text", () => {
   assert.equal(diacriticsRatio("الحمد لله"), 0);
   assert.ok(diacriticsRatio("الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ") > 0.6);
 });
+
+test("speech plan segments carry the diacritized tafsir text into TTS input", () => {
+  const { buildSpeechPlan } = require("../public/tafsir-speech.js");
+  const quran = require("../data/quran.json");
+  const target = quran.ayahs.find((a) => a.s === 1 && a.a === 1);
+  const text = "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ أَيِ الثَّنَاءُ عَلَى اللَّهِ بِصِفَاتِهِ الَّتِي كُلُّهَا أَوْصَافُ كَمَالٍ";
+  const plan = buildSpeechPlan(
+    { text, title: "تفسير", author: "السعدي", citation: { label: "١/١" } },
+    quran, target, "1:2"
+  );
+  const spoken = plan.filter((segment) => segment.type === "text").map((segment) => segment.text).join(" ");
+  assert.ok(diacriticsRatio(spoken) > 0.5, spoken);
+});

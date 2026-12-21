@@ -1484,3 +1484,52 @@ body.is-dark .book-shadow { background: rgba(0, 0, 0, .42); }
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Mobile fullscreen for the mushaf page: native Fullscreen API where
+   available, immersive fixed overlay as the iOS Safari fallback. The
+   page sheet keeps its aspect ratio and stays swipeable; the tracker
+   band lives inside it, so follow highlighting keeps working. */
+.exit-fullscreen-button {
+  display: none;
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  inset-inline-end: calc(env(safe-area-inset-right, 0px) + 10px);
+  z-index: 1300;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--ink);
+  padding: 10px 18px;
+  font: inherit;
+  font-weight: 700;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+.mushaf-column:fullscreen,
+.mushaf-column.mushaf-immersive {
+  overflow-y: auto;
+  background: var(--bg);
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 10px calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+.mushaf-column.mushaf-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  margin: 0;
+  border-radius: 0;
+}
+body.mushaf-immersive-lock { overflow: hidden; }
+.mushaf-column:fullscreen .exit-fullscreen-button,
+.mushaf-column.mushaf-immersive .exit-fullscreen-button { display: inline-flex; }
+.mushaf-column:fullscreen .page-sheet,
+.mushaf-column.mushaf-immersive .page-sheet {
+  width: min(97vw, calc((100dvh - 210px) * 0.69), 820px);
+}
+@media (max-width: 640px) {
+  .fullscreen-button { font-weight: 800; }
+  .mushaf-column:fullscreen .page-sheet,
+  .mushaf-column.mushaf-immersive .page-sheet {
+    width: min(98vw, calc((100dvh - 190px) * 0.69));
+  }
+}
