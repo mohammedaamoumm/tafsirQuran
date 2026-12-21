@@ -1566,7 +1566,7 @@
   }
 
   function setSpeechControls(enabled) {
-    elements.speakTafsirButton.disabled = !enabled || tafsirSpeechPreparing || tafsirSpeechActive;
+    elements.speakTafsirButton.disabled = !selectedAyah || tafsirSpeechPreparing || tafsirSpeechActive;
     elements.pauseSpeechButton.disabled = !tafsirSpeechActive || (browserSpeechController ? browserSpeechController.paused : elements.audioPlayer.paused);
     elements.resumeSpeechButton.disabled = !tafsirSpeechActive || !(browserSpeechController ? browserSpeechController.paused : elements.audioPlayer.paused);
     elements.stopSpeechButton.disabled = !tafsirSpeechActive && !tafsirSpeechPreparing;
@@ -2294,6 +2294,7 @@
   }
 
   async function speakTafsir() {
+    if (!loadedTafsir && selectedAyah) await loadTafsir();
     if (!loadedTafsir || !window.TafsirSpeech) {
       showStatus("ميزة القراءة الصوتية غير متاحة.", true);
       return;
