@@ -1301,7 +1301,7 @@
       continuousSurahIndex = 0;
     }
     audioQueue = [];
-    const directAudioUrl = window.location.hostname.endsWith("github.io") ? `https://cdn.mp3quran.net/audio/laayoun-kouchi/r1/${String(surah).padStart(3, "0")}.mp3` : `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
+    const directAudioUrl = window.location.hostname.endsWith("github.io") ? `https://tafsir-quran-nine.vercel.app/api/alkouchi?kind=audio&s=${surah}` : `https://cdn.goldenquran.org/recitations/91-${surah}.mp3`;
     elements.audioPlayer.pause();
     elements.audioPlayer.playsInline = true;
     elements.audioPlayer.preload = "auto"; elements.audioPlayer.referrerPolicy = "no-referrer"; elements.audioPlayer.volume = 1;
