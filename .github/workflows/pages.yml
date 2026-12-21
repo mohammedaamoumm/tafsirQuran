@@ -30,7 +30,7 @@ jobs:
           cp data/quran.json _site/data/quran.json
           cp data/quran-simple.json _site/data/quran-simple.json
           printf '%s' '{"state":{},"storage":"browser"}' > _site/api/reader-state
-          find _site -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' \) -exec sed -i -e 's|"styles.css"|"styles.css?v=18"|g' -e 's|"/styles.css"|"styles.css?v=18"|g' -e 's|"app.js"|"app.js?v=18"|g' -e 's|"/app.js"|"app.js?v=18"|g' -e 's|"tafsir-speech.js"|"tafsir-speech.js?v=18"|g' -e 's|"pages-fallback.js"|"pages-fallback.js?v=18"|g' -e 's|"/data/|"data/|g' -e 's|"/api/|"api/|g' -e "s|'/data/|'data/|g" -e "s|'/api/|'api/|g" -e 's|`/data/|`data/|g' -e 's|`/api/|`api/|g' {} +
+          find _site -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' \) -exec sed -i -e 's|"styles.css"|"styles.css?v=19"|g' -e 's|"/styles.css"|"styles.css?v=19"|g' -e 's|"app.js"|"app.js?v=19"|g' -e 's|"/app.js"|"app.js?v=19"|g' -e 's|"tafsir-speech.js"|"tafsir-speech.js?v=19"|g' -e 's|"pages-fallback.js"|"pages-fallback.js?v=19"|g' -e 's|"/data/|"data/|g' -e 's|"/api/|"api/|g' -e "s|'/data/|'data/|g" -e "s|'/api/|'api/|g" -e 's|`/data/|`data/|g' -e 's|`/api/|`api/|g' {} +
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
