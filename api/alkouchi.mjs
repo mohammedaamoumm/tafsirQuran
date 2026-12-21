@@ -35,8 +35,7 @@ async function goldenQuranSession() {
     headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "Accept-Language": "ar,en;q=0.9", Referer: `${GOLDEN_QURAN_ORIGIN}/` },
   });
   if (!csrfResponse.ok) throw new Error(`goldenquran-csrf-${csrfResponse.status}`);
-  const csrfText = await csrfResponse.text(); const csrfToken = (csrfText.match(/"csrfToken"\s*:\s*"([^"]+)"/) || [])[1]; if (!csrfToken) throw new Error(`goldenquran-csrf-empty-${csrfResponse.status}`);
-  let cookie = cookieHeaderFromResponse(csrfResponse);
+  let cookie = cookieHeaderFromResponse(csrfResponse); const csrfText = await csrfResponse.text(); const csrfToken = (csrfText.match(/"csrfToken"\s*:\s*"([^"]+)"/) || [])[1] || (cookie.match(/csrftoken=([^;]+)/) || [])[1]; if (!csrfToken) throw new Error(`goldenquran-csrf-empty-${csrfResponse.status}`);
   const preferenceResponse = await fetch(`${GOLDEN_QURAN_ORIGIN}/preferences/`, {
     method: "POST",
     headers: {
