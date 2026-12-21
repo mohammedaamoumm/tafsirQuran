@@ -1476,7 +1476,7 @@ body.is-dark .book-shadow { background: rgba(0, 0, 0, .42); }
   .method-dialog h2 { margin-bottom: 8px; font-size: 22px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+.ayah-follow-band{position:absolute;z-index:2;pointer-events:none;border-radius:6px;border:1.5px solid rgba(146,64,14,.55);background:linear-gradient(to left,rgba(245,158,11,.42) 0,var(--ayah-read,0%),rgba(245,158,11,.16) var(--ayah-read,0%),rgba(245,158,11,.16) 100%);mix-blend-mode:multiply} .ayah-follow-cursor{position:absolute;z-index:4;width:3px;margin-left:-1.5px;pointer-events:none;border-radius:999px;background:#b45309;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 0 14px rgba(245,158,11,.95)} .ayah-follow-cursor::before{content:"";position:absolute;top:-7px;left:50%;width:11px;height:11px;transform:translateX(-50%) rotate(45deg);background:#b45309;border:2px solid #fff;border-radius:3px} .ayah-follow-label{position:absolute;z-index:5;transform:translate(-50%,-100%);pointer-events:none;padding:1px 7px;border-radius:999px;background:#92400e;color:#fff;font-size:11px;font-weight:800;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.35)} .recitation-word{border-radius:6px;padding:0 2px;transition:background .15s ease,color .15s ease} .recitation-word.is-read{color:#92400e;background:rgba(245,158,11,.18)} .recitation-word.is-current-word{color:#fff;background:#b45309;box-shadow:0 0 0 2px rgba(245,158,11,.45)} .verse-hotspot.is-playing{z-index:6} @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
     animation-duration: .01ms !important;
