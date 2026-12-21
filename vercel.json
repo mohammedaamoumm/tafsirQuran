@@ -5,6 +5,7 @@
   "buildCommand": "echo skip-build",
   "outputDirectory": "public",
   "functions": {
-    "api/tts.mjs": { "maxDuration": 60 }
+    "api/tts.mjs": { "maxDuration": 60 },
+    "api/alkouchi.mjs": { "maxDuration": 60 }
   }
 }
