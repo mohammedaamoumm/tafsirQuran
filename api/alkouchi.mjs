@@ -111,10 +111,10 @@ async function handler(request) {
       const session = await goldenQuranSession();
       const range = request.headers.get("range");
       const upstream = await fetch(`https://cdn.goldenquran.org/recitations/${RECITER_ID}-${surah}.mp3`, {
-        headers: { Cookie: session.cookie, "User-Agent": "Mozilla/5.0", ...(range ? { Range: range } : {}) },
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", ...(range ? { Range: range } : {}) },
       });
       if (!upstream.ok && upstream.status !== 206) throw new Error(`goldenquran-audio-${upstream.status}`);
-      const out = { ...headers, "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" };
+      const rangeMatch = range && range.match(/bytes=(\d+)-(\d*)/); if (rangeMatch && upstream.status === 200 && upstream.body) { const total = Number(upstream.headers.get("content-length")) || 0; const startByte = Number(rangeMatch[1]); const endByte = rangeMatch[2] ? Math.min(Number(rangeMatch[2]), total - 1) : total - 1; if (total > 0 && startByte > 0 && startByte < total) { let skipped = 0; let remaining = endByte - startByte + 1; const reader = upstream.body.getReader(); const stream = new ReadableStream({ async pull(controller) { while (remaining > 0) { const { done, value } = await reader.read(); if (done) { controller.close(); return; } let chunk = value; if (skipped < startByte) { const skip = Math.min(chunk.length, startByte - skipped); skipped += skip; chunk = chunk.subarray(skip); if (!chunk.length) continue; } if (chunk.length > remaining) chunk = chunk.subarray(0, remaining); remaining -= chunk.length; controller.enqueue(chunk); return; } controller.close(); }, cancel() { return reader.cancel(); } }); return new Response(stream, { status: 206, headers: { ...headers, "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Content-Range": `bytes ${startByte}-${endByte}/${total}`, "Content-Length": String(endByte - startByte + 1), "Cache-Control": "public, max-age=86400" } }); } } const out = { ...headers, "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" };
       for (const name of ["content-length", "content-range"]) {
         const value = upstream.headers.get(name);
         if (value) out[name] = value;
