@@ -73,7 +73,7 @@ function synthesize(text, voice, ratePercent) {
   });
 }
 
-export default async function handler(request) {
+export const GET = (request) => handler(request); export const POST = (request) => handler(request); export const OPTIONS = (request) => handler(request); async function handler(request) {
   const origin = request.headers.get("origin") || "";
   const headers = cors(origin);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
